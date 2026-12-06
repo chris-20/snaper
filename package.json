@@ -1,0 +1,25 @@
+{
+  "name": "snaper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Snapchat-Web-Chat-Assistent für den eigenen Account: liest Chats, öffnet Snaps, schreibt in natürlichem Tempo.",
+  "scripts": {
+    "chrome": "bash scripts/start-chrome.sh",
+    "inspect": "tsx src/cli.ts inspect",
+    "chats": "tsx src/cli.ts chats",
+    "read": "tsx src/cli.ts read",
+    "send": "tsx src/cli.ts send",
+    "watch": "tsx src/cli.ts watch",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "playwright-core": "^1.49.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

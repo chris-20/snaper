@@ -1,0 +1,7 @@
+node_modules/
+debug/
+.env
+selectors.json
+# Chat-Dateien sind privat – nur die Vorlage wird eingecheckt
+chats/*
+!chats/_vorlage.md

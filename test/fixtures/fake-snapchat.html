@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Fake Snapchat</title></head>
+<body>
+<!-- Nachbau der Struktur, gegen den die Standard-Selektoren laufen. Nur für Tests. -->
+<aside><ul role="list" id="list"></ul></aside>
+<main id="main"></main>
+<script>
+const chats = {
+  Max:  { status: "Neuer Chat · 2 Min.", msgs: [["Max", "hey"], ["ME", "yo"], ["Max", "was machst du heute?"]] },
+  Lisa: { status: "Neuer Snap · 1 Min.", snap: true, msgs: [["Lisa", "schau mal"]] },
+  Tom:  { status: "Empfangen · 3 Std.", msgs: [["Tom", "ok"]] },
+};
+window.sent = [];
+function renderList() {
+  list.innerHTML = "";
+  for (const [name, c] of Object.entries(chats)) {
+    const li = document.createElement("li");
+    li.setAttribute("role", "listitem");
+    li.innerHTML = `<div>${name}</div><div>${c.status}</div>`;
+    li.onclick = () => (c.snap ? openSnap(name) : openChat(name));
+    list.appendChild(li);
+  }
+}
+function openSnap(name) {
+  const d = document.createElement("div");
+  d.setAttribute("role", "dialog"); d.textContent = "SNAP";
+  document.body.appendChild(d);
+  chats[name].snap = false; chats[name].status = "Geöffnet · jetzt";
+  addEventListener("keydown", function esc(e) {
+    if (e.key === "Escape") { d.remove(); removeEventListener("keydown", esc); renderList(); }
+  });
+}
+function openChat(name) {
+  const c = chats[name];
+  c.status = "Empfangen · jetzt"; renderList();
+  main.innerHTML = `<ul role="log" id="log"></ul><div contenteditable="true" role="textbox" id="input"></div>`;
+  const draw = () => {
+    log.innerHTML = "";
+    let last = null, group;
+    for (const [from, text] of c.msgs) {
+      if (from !== last) {
+        group = document.createElement("li");
+        group.innerHTML = `<header>${from}</header>`;
+        log.appendChild(group); last = from;
+      }
+      const s = document.createElement("span"); s.dir = "auto"; s.textContent = text;
+      group.appendChild(s);
+    }
+  };
+  draw();
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      const t = input.innerText.trim();
+      if (t) { c.msgs.push(["ME", t]); window.sent.push([name, t]); input.innerHTML = ""; draw(); }
+    }
+  });
+}
+renderList();
+</script>
+</body></html>
