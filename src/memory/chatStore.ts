@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -6,30 +6,43 @@ import { join } from "node:path";
  *
  *   # Max
  *
- *   ## Notizen
- *   Freitext: wer ist das, Tonfall, Insider, worüber man redet …
+ *   ## Notizen            ← pflegst du (und der Bot ergänzt Fakten)
+ *   - Ton: locker …
  *
- *   ## Verlauf
+ *   ## Status             ← pflegt der Bot (Phase, Treffen, Pause)
+ *   - Phase: 2
+ *   …
+ *
+ *   ## Verlauf            ← wird automatisch angehängt
  *   - 2026-12-06 18:30 · Max: hey was geht
- *   - 2026-12-06 18:31 · Ich: nix, bei dir?
- *
- * „Notizen“ pflegst du von Hand (später Kontext für Antworten),
- * „Verlauf“ wird automatisch angehängt.
  */
 export interface ChatMessage {
-  /** Anzeigename des Absenders, eigene Nachrichten als ME. */
   from: string;
   text: string;
   at?: Date;
 }
 
+export interface ChatStatus {
+  phase: number;
+  firstContact?: string; // YYYY-MM-DD
+  meetAsks: number; // wie oft ein Treffen vorgeschlagen wurde
+  declines: number; // wie oft abgelehnt
+  lastDecline?: string; // YYYY-MM-DD
+  paused: boolean;
+  pauseReason?: string;
+  meetup?: string; // vereinbartes Treffen, Freitext
+}
+
 export interface ChatFile {
   name: string;
   notes: string;
+  status: ChatStatus;
   history: ChatMessage[];
 }
 
 export const ME = "Ich";
+
+export const defaultStatus = (): ChatStatus => ({ phase: 1, meetAsks: 0, declines: 0, paused: false });
 
 export function slugify(name: string): string {
   return (
@@ -44,25 +57,79 @@ export function slugify(name: string): string {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const fmt = (d: Date) =>
-  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const fmtDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const fmt = (d: Date) => `${fmtDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
-/** Zeilenumbrüche in einer Nachricht als „⏎“, damit eine Zeile = eine Nachricht bleibt. */
 const encode = (t: string) => t.replace(/\r?\n/g, " ⏎ ");
 const decode = (t: string) => t.replace(/ ⏎ /g, "\n");
 
 const LINE = /^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) · ([^:]+): (.*)$/;
 
+/** Inhalt eines `## Abschnitts` (ohne Überschrift), oder undefined. */
+function section(md: string, title: string): string | undefined {
+  const re = new RegExp(`^## ${title}[ \\t]*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m");
+  return md.match(re)?.[1];
+}
+
+const STATUS_KEYS: Record<string, keyof ChatStatus> = {
+  Phase: "phase",
+  "Erster Kontakt": "firstContact",
+  "Treffen vorgeschlagen": "meetAsks",
+  Absagen: "declines",
+  "Letzte Absage": "lastDecline",
+  Pausiert: "paused",
+  Pausegrund: "pauseReason",
+  Treffen: "meetup",
+};
+
+export function parseStatus(text: string | undefined): ChatStatus {
+  const s = defaultStatus() as unknown as Record<string, unknown>;
+  for (const line of (text ?? "").split("\n")) {
+    const m = line.match(/^- ([^:]+):\s*(.*)$/);
+    const key = m && STATUS_KEYS[m[1].trim()];
+    if (!key) continue;
+    const v = m[2].trim();
+    if (v === "" || v === "-") continue;
+    if (key === "phase" || key === "meetAsks" || key === "declines") s[key] = parseInt(v, 10) || 0;
+    else if (key === "paused") s[key] = /^(ja|yes|true)/i.test(v);
+    else s[key] = v;
+  }
+  return s as unknown as ChatStatus;
+}
+
+export function renderStatus(st: ChatStatus): string {
+  const v = (x: unknown) => (x === undefined || x === "" ? "-" : String(x));
+  return [
+    `- Phase: ${st.phase}`,
+    `- Erster Kontakt: ${v(st.firstContact)}`,
+    `- Treffen vorgeschlagen: ${st.meetAsks}`,
+    `- Absagen: ${st.declines}`,
+    `- Letzte Absage: ${v(st.lastDecline)}`,
+    `- Pausiert: ${st.paused ? "ja" : "nein"}`,
+    `- Pausegrund: ${v(st.pauseReason)}`,
+    `- Treffen: ${v(st.meetup)}`,
+  ].join("\n");
+}
+
 export function parseChatFile(md: string, fallbackName: string): ChatFile {
   const name = md.match(/^# (.+)$/m)?.[1].trim() ?? fallbackName;
-  const notes = md.match(/## Notizen\s*\n([\s\S]*?)(?=\n## |\s*$)/)?.[1].trim() ?? "";
-  const verlauf = md.split(/^## Verlauf\s*$/m)[1] ?? "";
+  const notes = (section(md, "Notizen") ?? "").trim();
+  const status = parseStatus(section(md, "Status"));
   const history: ChatMessage[] = [];
-  for (const line of verlauf.split("\n")) {
+  for (const line of (section(md, "Verlauf") ?? "").split("\n")) {
     const m = line.match(LINE);
     if (m) history.push({ at: new Date(m[1].replace(" ", "T")), from: m[2].trim(), text: decode(m[3]) });
   }
-  return { name, notes, history };
+  return { name, notes, status, history };
+}
+
+export function renderChatFile(c: ChatFile): string {
+  const lines = c.history.map((m) => `- ${fmt(m.at ?? new Date())} · ${m.from}: ${encode(m.text)}`);
+  return (
+    `# ${c.name}\n\n## Notizen\n${c.notes ? c.notes + "\n" : ""}\n` +
+    `## Status\n${renderStatus(c.status)}\n\n` +
+    `## Verlauf\n${lines.join("\n")}${lines.length ? "\n" : ""}`
+  );
 }
 
 export class ChatStore {
@@ -74,31 +141,54 @@ export class ChatStore {
     return join(this.dir, `${slugify(name)}.md`);
   }
 
-  /** Lädt den Chat; legt die Datei an, falls es sie noch nicht gibt. */
   load(name: string): ChatFile {
     const p = this.path(name);
     if (!existsSync(p)) {
-      writeFileSync(p, `# ${name}\n\n## Notizen\n\n\n## Verlauf\n`);
+      const fresh: ChatFile = { name, notes: "", status: { ...defaultStatus(), firstContact: fmtDate(new Date()) }, history: [] };
+      writeFileSync(p, renderChatFile(fresh));
+      return fresh;
     }
     return parseChatFile(readFileSync(p, "utf8"), name);
   }
 
+  save(c: ChatFile): void {
+    writeFileSync(this.path(c.name), renderChatFile(c));
+  }
+
   append(name: string, messages: ChatMessage[]): void {
     if (!messages.length) return;
-    this.load(name); // sorgt dafür, dass die Datei existiert
-    const lines = messages.map((m) => `- ${fmt(m.at ?? new Date())} · ${m.from}: ${encode(m.text)}`);
-    appendFileSync(this.path(name), lines.join("\n") + "\n");
+    const c = this.load(name);
+    c.history.push(...messages.map((m) => ({ ...m, at: m.at ?? new Date() })));
+    this.save(c);
+  }
+
+  updateStatus(name: string, patch: Partial<ChatStatus>): ChatStatus {
+    const c = this.load(name);
+    c.status = { ...c.status, ...patch };
+    this.save(c);
+    return c.status;
+  }
+
+  /** Ergänzt Notizen (z. B. neue Fakten über die Person), ohne Doppelte. */
+  addNotes(name: string, facts: string[]): void {
+    const c = this.load(name);
+    const fresh = [...new Set(facts.map((f) => f.trim()))].filter((f) => f && !c.notes.includes(f));
+    if (!fresh.length) return;
+    c.notes = [c.notes, ...fresh.map((f) => `- ${f}`)].filter(Boolean).join("\n");
+    this.save(c);
   }
 }
 
+/** Ereignisse ohne Text (z. B. „[Snap]“) – stehen im Verlauf, aber nicht auf der Seite. */
+export const isMarker = (m: ChatMessage) => /^\[.*\]$/.test(m.text);
+export const SNAP_MARKER = "[hat dir einen Snap geschickt]";
+
 /**
  * Welche sichtbaren Nachrichten sind neu gegenüber dem gespeicherten Verlauf?
- *
- * Die Seite zeigt nur die letzten N Nachrichten. Wir suchen die längste
- * Überlappung „Ende des Verlaufs == Anfang des Sichtbaren“ und geben alles
- * danach zurück. Ohne Überlappung gilt alles Sichtbare als neu.
+ * Längste Überlappung „Ende des Verlaufs == Anfang des Sichtbaren“, Rest ist neu.
  */
-export function newMessages(known: ChatMessage[], visible: ChatMessage[]): ChatMessage[] {
+export function newMessages(knownAll: ChatMessage[], visible: ChatMessage[]): ChatMessage[] {
+  const known = knownAll.filter((m) => !isMarker(m));
   const same = (a: ChatMessage, b: ChatMessage) => a.from === b.from && a.text === b.text;
   for (let k = Math.min(known.length, visible.length); k > 0; k--) {
     const tail = known.slice(known.length - k);

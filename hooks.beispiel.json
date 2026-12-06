@@ -1,0 +1,4 @@
+{
+  "before:send": [{ "command": "node hooks/kein-doppeltes-haha.mjs" }],
+  "handoff": [{ "command": "say 'Snaper braucht dich'" }]
+}

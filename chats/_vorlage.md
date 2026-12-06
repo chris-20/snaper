@@ -1,9 +1,19 @@
 # Name wie in Snapchat
 
 ## Notizen
-- Wer: z. B. Kumpel aus der Schule
-- Ton: locker, viel Slang, kurze Nachrichten, kaum Großschreibung
-- Themen: Fußball, Zocken
+- Woher: z. B. über Freunde, Party am Samstag
+- Ton: locker, kurze Nachrichten, kaum Großschreibung
+- Interessen: Fußball, Zocken, Hund heißt Bruno
 - Nicht ansprechen: …
+
+## Status
+- Phase: 1
+- Erster Kontakt: -
+- Treffen vorgeschlagen: 0
+- Absagen: 0
+- Letzte Absage: -
+- Pausiert: nein
+- Pausegrund: -
+- Treffen: -
 
 ## Verlauf

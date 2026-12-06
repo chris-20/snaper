@@ -1,0 +1,93 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ConversationEngine } from "../src/conversation/engine.js";
+import { HookBus } from "../src/hooks/bus.js";
+import { humanize, mergeMessages } from "../src/hooks/builtin.js";
+import { deps, tmp } from "./helpers.js";
+
+const lena = (text: string) => [{ from: "Lena", text }];
+
+test("Normale Antwort: senden, speichern, Notizen ergänzen", async () => {
+  const d = deps([{ messages: ["haha nice — und du?"], phase: 2, notesAdd: ["hat einen Hund namens Bruno"] }]);
+  const sent: string[][] = [];
+  const out = await new ConversationEngine(d).handle("Lena", lena("war mit bruno draußen"), async (m) => void sent.push(m));
+  assert.equal(out.status, "sent");
+  assert.deepEqual(sent, [["haha nice - und du?"]], "Gedankenstrich wurde geglättet");
+  const c = d.store.load("Lena");
+  assert.equal(c.status.phase, 2);
+  assert.match(c.notes, /Bruno/);
+  assert.equal(c.history.at(-1)?.text, "haha nice - und du?");
+});
+
+test("Zu früher Treffen-Vorschlag → Korrektur, notfalls gar nichts senden", async () => {
+  const d = deps([{ proposedMeetup: true, phase: 5 }, { proposedMeetup: true, phase: 5 }]);
+  const out = await new ConversationEngine(d).handle("Lena", lena("hi"), async () => assert.fail("darf nicht senden"));
+  assert.equal(out.status, "wait");
+  assert.equal(d.responder.calls.length, 2);
+  assert.match(d.responder.calls[1].correction ?? "", /kein Treffen/i);
+  assert.equal(d.store.load("Lena").status.meetAsks, 0);
+});
+
+test("Konkreter Termin → Handoff + Pause, nichts gesendet", async () => {
+  const d = deps([{ messages: ["passt, sa 15 uhr am weiher"], meetup: "Sa 15 Uhr Aachener Weiher", meetupResponse: "yes" }]);
+  d.store.updateStatus("Lena", { phase: 6 });
+  const out = await new ConversationEngine(d).handle("Lena", lena("samstag 15 uhr?"), async () => assert.fail());
+  assert.equal(out.status, "handoff");
+  assert.match(out.reason ?? "", /Treffen bestätigen/);
+  assert.equal(d.store.load("Lena").status.paused, true);
+
+  // pausiert: nächste Nachricht wird nur gespeichert
+  const again = await new ConversationEngine(d).handle("Lena", lena("??"), async () => assert.fail());
+  assert.equal(again.status, "paused");
+  assert.equal(d.responder.calls.length, 1);
+});
+
+test("KI-Formulierung wird blockiert → Handoff", async () => {
+  const d = deps([{ messages: ["Als KI kann ich das nicht beurteilen"] }]);
+  const out = await new ConversationEngine(d).handle("Lena", lena("bist du echt?"), async () => assert.fail());
+  assert.equal(out.status, "handoff");
+});
+
+test("Eigene TS-Hooks und Shell-Hooks (ersetzen + blocken)", async () => {
+  const dir = tmp();
+  const replacer = join(dir, "upper.mjs");
+  writeFileSync(replacer, `let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s);console.log(JSON.stringify({messages:p.messages.map(m=>m.toUpperCase())}))})`);
+  const blocker = join(dir, "block.sh");
+  writeFileSync(blocker, `#!/bin/sh\necho "nicht heute" >&2\nexit 2\n`);
+  chmodSync(blocker, 0o755);
+  const hooksFile = join(dir, "hooks.json");
+
+  writeFileSync(hooksFile, JSON.stringify({ "before:send": [{ command: `node ${replacer}` }] }));
+  const d = deps([{ messages: ["hey"] }]);
+  d.hooks.loadShellHooks(hooksFile);
+  const seen: string[] = [];
+  d.hooks.on("sent", (p) => void seen.push(...(p.messages as string[])));
+  await new ConversationEngine(d).handle("Lena", lena("hi"), async () => {});
+  assert.deepEqual(seen, ["HEY"]);
+
+  writeFileSync(hooksFile, JSON.stringify({ decision: [{ command: blocker }] }));
+  const d2 = deps([{ messages: ["hey"] }]);
+  d2.hooks.loadShellHooks(hooksFile);
+  const out = await new ConversationEngine(d2).handle("Lena", lena("hi"), async () => assert.fail());
+  assert.equal(out.status, "wait");
+  assert.equal(out.reason, "nicht heute");
+});
+
+test("Kaputter Hook bricht nichts", async () => {
+  const bus = new HookBus().on("sent", () => {
+    throw new Error("boom");
+  });
+  assert.deepEqual(await bus.emit("sent", "x", { messages: [] }), {});
+});
+
+test("humanize", () => {
+  assert.equal(humanize("na klar — gern…  „ok“"), 'na klar - gern... "ok"');
+});
+
+test("Nachrichten zusammenfassen", () => {
+  assert.deepEqual(mergeMessages(["oh nice", "wo warst du"]), ["oh nice, wo warst du"]);
+  assert.deepEqual(mergeMessages(["haha 😂", "und du?"]), ["haha 😂 und du?"]);
+  assert.deepEqual(mergeMessages(["ok"]), ["ok"]);
+});

@@ -1,69 +1,109 @@
-import { config } from "./config.js";
-import { between, readingDelay, sleep, splitIntoBursts, thinkingDelay } from "./human/timing.js";
-import { ChatStore, ME, newMessages } from "./memory/chatStore.js";
-import type { Responder } from "./reply/responder.js";
+import { ConversationEngine } from "./conversation/engine.js";
+import { planReply } from "./conversation/schedule.js";
+import type { StateStore } from "./conversation/state.js";
+import type { HookBus } from "./hooks/bus.js";
+import { betweenBurstsDelay, between, readingDelay, sleep, thinkingDelay } from "./human/timing.js";
+import { newMessages, SNAP_MARKER, type ChatMessage, type ChatStore } from "./memory/chatStore.js";
+import type { Settings } from "./settings.js";
 import type { SnapchatClient } from "./snapchat/client.js";
 
-const log = (...a: unknown[]) => console.log(new Date().toLocaleTimeString(), ...a);
+const t = (d: Date) => d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+const log = (...a: unknown[]) => console.log(t(new Date()), ...a);
 
 /**
- * Ein Durchlauf: neue Snaps ansehen, dann neue Chats lesen und beantworten.
- * Bewusst nacheinander, in einem Tempo wie am Handy.
+ * Snapchat-Bot: bemerkt neue Snaps/Chats, plant eine realistische Antwortzeit,
+ * und erst wenn die Zeit da ist, wird der Chat geöffnet (= „gelesen“) und
+ * beantwortet. So steht nicht sofort „Geöffnet“, wenn man gar nicht am Handy war.
  */
-export async function tick(sc: SnapchatClient, store: ChatStore, responder: Responder): Promise<void> {
-  const chats = await sc.listChats();
+export class SnapBot {
+  constructor(
+    private sc: SnapchatClient,
+    private store: ChatStore,
+    private state: StateStore,
+    private engine: ConversationEngine,
+    private hooks: HookBus,
+    private settings: Settings,
+  ) {}
 
-  for (const c of chats.filter((c) => c.hasNewSnap)) {
-    log(`📸 Neuer Snap von ${c.name} – ansehen`);
-    await sc.viewSnap(c.name).catch((e) => log(`   ⚠️ ${e.message}`));
-    await sleep(between(Math.random, 1000, 3000));
-    // Nach einem Snap auch in den Chat schauen
-    c.hasNewChat = true;
-  }
-
-  for (const c of chats.filter((c) => c.hasNewChat)) {
-    await handleChat(sc, store, responder, c.name);
-    await sleep(between(Math.random, 2000, 6000));
-  }
-}
-
-export async function handleChat(
-  sc: SnapchatClient,
-  store: ChatStore,
-  responder: Responder,
-  name: string,
-): Promise<void> {
-  await sc.openChat(name);
-  const chat = store.load(name);
-  const visible = await sc.readMessages();
-  const fresh = newMessages(chat.history, visible);
-  if (!fresh.length) return;
-  store.append(name, fresh);
-
-  // Nur antworten, wenn das Letzte von der anderen Person kommt.
-  const incoming = fresh.filter((m) => m.from !== ME);
-  if (!incoming.length || fresh[fresh.length - 1].from === ME) return;
-
-  log(`💬 ${name}: ${incoming.length} neue Nachricht(en)`);
-  await sleep(readingDelay(incoming.map((m) => m.text).join(" ")));
-
-  const reply = await responder.reply({ chat: store.load(name), incoming });
-  if (!reply) return;
-
-  await sleep(thinkingDelay(reply));
-  await sc.sendReply(reply);
-  store.append(name, splitIntoBursts(reply).map((text) => ({ from: ME, text })));
-  log(`✅ an ${name} gesendet`);
-}
-
-export async function watch(sc: SnapchatClient, store: ChatStore, responder: Responder): Promise<never> {
-  log("👀 Watch-Modus läuft (Strg+C zum Beenden)");
-  for (;;) {
-    try {
-      await tick(sc, store, responder);
-    } catch (e) {
-      log(`⚠️ ${(e as Error).message}`);
+  /** Neue Aktivität bemerken und Antwortzeit planen. Öffnet nichts. */
+  async scan(): Promise<void> {
+    const now = new Date();
+    for (const c of await this.sc.listChats()) {
+      if (!(c.hasNewSnap || c.hasNewChat) || this.state.isQueued(c.name)) continue;
+      const chat = this.store.load(c.name);
+      if (chat.status.paused) continue;
+      const plan = planReply(
+        { now, noticedAt: now, lastOutAt: this.state.lastOut(c.name), firstContact: chat.history.length === 0 },
+        this.settings,
+      );
+      this.state.enqueue(c.name, plan.dueAt, now, plan.why);
+      log(`📥 ${c.name}: ${c.hasNewSnap ? "Snap" : "Chat"} → schau rein um ${t(plan.dueAt)} (${plan.why})`);
     }
-    await sleep(between(Math.random, config.pollMinSec, config.pollMaxSec) * 1000);
+  }
+
+  /** Fällige Chats öffnen, lesen, beantworten. */
+  async processDue(): Promise<void> {
+    for (const name of this.state.due()) {
+      try {
+        await this.handle(name);
+      } catch (e) {
+        log(`⚠️ ${name}: ${(e as Error).message}`);
+      } finally {
+        this.state.dequeue(name);
+      }
+      await sleep(between(Math.random, 2000, 6000));
+    }
+  }
+
+  async handle(name: string): Promise<void> {
+    const entry = (await this.sc.listChats()).find((c) => c.name === name);
+    const fresh: ChatMessage[] = [];
+
+    if (entry?.hasNewSnap) {
+      log(`📸 ${name}: Snap ansehen`);
+      await this.sc.viewSnap(name);
+      await this.hooks.emit("snap:viewed", name);
+      fresh.push({ from: name, text: SNAP_MARKER });
+      await sleep(between(Math.random, 800, 2500));
+    }
+
+    await this.sc.openChat(name);
+    const visible = await this.sc.readMessages();
+    fresh.unshift(...newMessages(this.store.load(name).history, visible));
+    if (!fresh.length) return;
+
+    await sleep(readingDelay(fresh.map((m) => m.text).join(" ")));
+
+    const out = await this.engine.handle(
+      name,
+      fresh,
+      async (messages) => {
+        await sleep(thinkingDelay(messages.join(" ")));
+        for (let i = 0; i < messages.length; i++) {
+          if (i > 0) await sleep(betweenBurstsDelay());
+          if (this.settings.dryRun) log(`   (dry-run) würde senden: ${messages[i]}`);
+          else await this.sc.sendMessage(messages[i]);
+        }
+      },
+      { record: !this.settings.dryRun },
+    );
+
+    if (out.status === "sent" && !this.settings.dryRun) this.state.markSent(name);
+    const label = { sent: "✅ gesendet", wait: "⏸ keine Antwort nötig", handoff: "🙋 an dich übergeben", paused: "⏸ pausiert", "nothing-new": "·", error: "⚠️" }[out.status];
+    log(`${label} ${name}${out.messages.length ? ": " + out.messages.join(" | ") : ""}${out.reason ? ` (${out.reason})` : ""}`);
+  }
+
+  async watch(): Promise<never> {
+    log(`👀 Watch-Modus (${this.settings.responder}${this.settings.dryRun ? ", dry-run" : ""}) – Strg+C beendet`);
+    for (const q of this.state.queued()) log(`   geplant: ${q.chat} um ${t(new Date(q.dueAt))}`);
+    for (;;) {
+      try {
+        await this.scan();
+        await this.processDue();
+      } catch (e) {
+        log(`⚠️ ${(e as Error).message}`);
+      }
+      await sleep(between(Math.random, this.settings.pollMinSec, this.settings.pollMaxSec) * 1000);
+    }
   }
 }

@@ -38,3 +38,22 @@ test("newMessages findet nur das Neue", () => {
   // Leerer Verlauf → alles neu
   assert.deepEqual(newMessages([], [m("Max", "x")]), [m("Max", "x")]);
 });
+
+test("Status-Abschnitt: lesen, ändern, Verlauf bleibt erhalten", () => {
+  const store = new ChatStore(mkdtempSync(join(tmpdir(), "snaper-")));
+  store.append("Lena", [m("Lena", "hi")]);
+  store.updateStatus("Lena", { phase: 3, paused: true, pauseReason: "Treffen bestätigen: Sa 15 Uhr" });
+  store.addNotes("Lena", ["mag Hunde", "mag Hunde"]);
+  const c = store.load("Lena");
+  assert.equal(c.status.phase, 3);
+  assert.equal(c.status.paused, true);
+  assert.equal(c.status.pauseReason, "Treffen bestätigen: Sa 15 Uhr");
+  assert.equal(c.notes.match(/mag Hunde/g)?.length, 1);
+  assert.equal(c.history.length, 1);
+});
+
+test("Marker wie [Snap] stören die Erkennung neuer Nachrichten nicht", async () => {
+  const { SNAP_MARKER } = await import("../src/memory/chatStore.js");
+  const known = [m("Lena", "a"), m("Ich", "b"), m("Lena", SNAP_MARKER)];
+  assert.deepEqual(newMessages(known, [m("Lena", "a"), m("Ich", "b"), m("Lena", "c")]), [m("Lena", "c")]);
+});

@@ -12,7 +12,10 @@
     "send": "tsx src/cli.ts send",
     "watch": "tsx src/cli.ts watch",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/*.test.ts"
+    "test": "tsx --test test/*.test.ts",
+    "sim": "tsx src/cli.ts sim",
+    "status": "tsx src/cli.ts status",
+    "weiter": "tsx src/cli.ts weiter"
   },
   "dependencies": {
     "playwright-core": "^1.49.0"

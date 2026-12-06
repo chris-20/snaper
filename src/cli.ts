@@ -1,75 +1,117 @@
-import { watch, handleChat } from "./bot.js";
+import { join } from "node:path";
+import { createApp } from "./app.js";
+import { SnapBot } from "./bot.js";
 import { connect } from "./browser.js";
 import { config } from "./config.js";
+import { PHASES } from "./conversation/phases.js";
+import { StateStore } from "./conversation/state.js";
 import { splitIntoBursts } from "./human/timing.js";
 import { inspect } from "./inspect.js";
-import { ChatStore, ME } from "./memory/chatStore.js";
-import { ManualResponder } from "./reply/responder.js";
+import { ME } from "./memory/chatStore.js";
+import { simulate } from "./sim.js";
 import { SnapchatClient } from "./snapchat/client.js";
 
 const HELP = `snaper – Befehle:
-  npm run chrome                       Chrome mit Snaper-Profil starten (zuerst!)
-  npm run inspect                      Seite analysieren → debug/…
-  npm run chats                        Chatliste mit Status anzeigen
-  npm run read  -- "Max"               Chat öffnen, sichtbare Nachrichten zeigen
-  npm run send  -- "Max" "hey 👋"      Nachricht schreiben (Leerzeile = 2 Nachrichten)
-  npm run watch                        Snaps öffnen, neue Chats beantworten (du tippst)
-  npm run watch -- "Max"               nur diesen einen Chat einmal bearbeiten`;
+  npm run chrome                         Chrome mit Snaper-Profil starten (zuerst!)
+  npm run inspect                        Seite analysieren → debug/…
+  npm run chats                          Chatliste mit Status anzeigen
+  npm run read  -- "Max"                 Chat öffnen, sichtbare Nachrichten zeigen
+  npm run send  -- "Max" "hey 👋"        Nachricht schreiben (\\n = neue Nachricht)
+  npm run watch                          Bot: Snaps/Chats bemerken, realistisch antworten
+  npm run watch -- "Max"                 nur diesen Chat sofort bearbeiten
+  npm run sim   -- "Lena"                Simulator ohne Browser: du spielst Lena
+  npm run status                         Phasen, Pausen, geplante Antworten
+  npm run weiter -- "Max" ["Sa 15 Uhr Stadtwald"]
+                                         Pause aufheben (optional: Treffen eintragen)`;
+
+async function withSnapchat<T>(fn: (sc: SnapchatClient) => Promise<T>): Promise<T> {
+  const { page, close } = await connect();
+  try {
+    const sc = new SnapchatClient(page);
+    await sc.ready();
+    return await fn(sc);
+  } finally {
+    await close();
+  }
+}
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
-  if (!cmd || cmd === "help") return console.log(HELP);
+  const app = createApp();
+  const state = new StateStore(join(config.stateDir, "state.json"));
 
-  const { page, close } = await connect();
-  const sc = new SnapchatClient(page);
-  const store = new ChatStore(config.chatsDir);
-
-  try {
-    switch (cmd) {
-      case "inspect": {
-        const dir = await inspect(page);
-        console.log(`\n📁 Gespeichert in ${dir}`);
-        break;
+  switch (cmd) {
+    case "inspect": {
+      const { page, close } = await connect();
+      try {
+        console.log(`\n📁 Gespeichert in ${await inspect(page)}`);
+      } finally {
+        await close();
       }
-      case "chats": {
-        await sc.ready();
+      break;
+    }
+    case "chats":
+      await withSnapchat(async (sc) => {
         for (const c of await sc.listChats()) {
           const icon = c.hasNewSnap ? "📸" : c.hasNewChat ? "💬" : "  ";
           console.log(`${icon} ${c.name.padEnd(24)} ${c.status}`);
         }
-        break;
-      }
-      case "read": {
-        const [name] = args;
-        if (!name) throw new Error('Name fehlt: npm run read -- "Max"');
-        await sc.ready();
+      });
+      break;
+    case "read": {
+      const [name] = args;
+      if (!name) throw new Error('Name fehlt: npm run read -- "Max"');
+      await withSnapchat(async (sc) => {
         await sc.openChat(name);
         for (const m of await sc.readMessages()) console.log(`${m.from === ME ? "→" : "←"} ${m.from}: ${m.text}`);
-        break;
-      }
-      case "send": {
-        const [name, ...rest] = args;
-        const text = rest.join(" ").replace(/\\n/g, "\n");
-        if (!name || !text) throw new Error('Benutzung: npm run send -- "Max" "hey 👋"');
-        await sc.ready();
+      });
+      break;
+    }
+    case "send": {
+      const [name, ...rest] = args;
+      const text = rest.join(" ").replace(/\\n/g, "\n\n");
+      if (!name || !text) throw new Error('Benutzung: npm run send -- "Max" "hey 👋"');
+      await withSnapchat(async (sc) => {
         await sc.openChat(name);
         await sc.sendReply(text);
-        store.append(name, splitIntoBursts(text).map((t) => ({ from: ME, text: t })));
+        app.store.append(name, splitIntoBursts(text).map((t) => ({ from: ME, text: t })));
+        state.markSent(name);
         console.log(`✅ an ${name} gesendet`);
-        break;
-      }
-      case "watch": {
-        await sc.ready();
-        const responder = new ManualResponder();
-        if (args[0]) await handleChat(sc, store, responder, args[0]);
-        else await watch(sc, store, responder);
-        break;
-      }
-      default:
-        console.log(HELP);
+      });
+      break;
     }
-  } finally {
-    await close();
+    case "watch":
+      await withSnapchat(async (sc) => {
+        const bot = new SnapBot(sc, app.store, state, app.engine, app.hooks, app.settings);
+        if (args[0]) await bot.handle(args[0]);
+        else await bot.watch();
+      });
+      break;
+    case "sim":
+      await simulate(args[0] ?? "Testperson");
+      break;
+    case "status": {
+      const { readdirSync } = await import("node:fs");
+      for (const f of readdirSync(config.chatsDir).filter((f) => f.endsWith(".md") && !f.startsWith("_"))) {
+        const c = app.store.load(f.replace(/\.md$/, ""));
+        const st = c.status;
+        console.log(
+          `${st.paused ? "🙋" : "  "} ${c.name.padEnd(20)} Phase ${st.phase} ${PHASES[st.phase].padEnd(12)}` +
+            `${st.paused ? ` pausiert: ${st.pauseReason}` : ""}${st.meetup ? ` 📅 ${st.meetup}` : ""}`,
+        );
+      }
+      for (const q of state.queued()) console.log(`⏰ ${q.chat}: Antwort geplant ${new Date(q.dueAt).toLocaleString("de-DE")} (${q.why})`);
+      break;
+    }
+    case "weiter": {
+      const [name, meetup] = args;
+      if (!name) throw new Error('Benutzung: npm run weiter -- "Max" ["Sa 15 Uhr Stadtwald"]');
+      app.store.updateStatus(name, { paused: false, pauseReason: undefined, ...(meetup ? { meetup, phase: 7 } : {}) });
+      console.log(`▶️ ${name} läuft wieder${meetup ? ` – Treffen: ${meetup}` : ""}`);
+      break;
+    }
+    default:
+      console.log(HELP);
   }
 }
 

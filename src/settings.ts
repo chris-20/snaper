@@ -1,0 +1,53 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+/**
+ * Verhaltens-Einstellungen. Überschreibbar in einstellungen.json (gleiche Keys).
+ */
+export const defaultSettings = {
+  /** Wer die Antworten schreibt: "claude" (Claude Code CLI) oder "manual" (du im Terminal). */
+  responder: "claude" as "claude" | "manual",
+  /** Modell für Claude Code (leer = Standard der CLI), z. B. "sonnet" oder "opus". */
+  model: "",
+  /** Nur anzeigen, nichts senden. */
+  dryRun: false,
+
+  // ---- Phasen-Regeln (hart, gelten unabhängig von der KI) ----
+  /** Erst andeuten (Phase 4), wenn so viele Nachrichten vom Gegenüber kamen … */
+  minInboundForHint: 20,
+  /** … und an so vielen verschiedenen Tagen geschrieben wurde. */
+  minDaysForHint: 2,
+  /** Nach einer Absage so viele Tage keine neue Treffen-Frage. */
+  cooldownDaysAfterDecline: 10,
+  /** Nach so vielen Absagen nie wieder von sich aus fragen. */
+  maxDeclines: 2,
+
+  // ---- Zeiten ----
+  /** Schlafenszeit (lokal, "HH:MM"). In dieser Zeit wird nie geantwortet. */
+  sleepFrom: "23:30",
+  sleepUntil: "08:00",
+  /** Feste Zeiten ohne Handy, z. B. Arbeit. Tage: 1=Mo … 7=So. */
+  busy: [{ days: [1, 2, 3, 4, 5], from: "09:00", until: "12:00" }] as { days: number[]; from: string; until: string }[],
+  /** Wahrscheinlichkeit, eine Nachricht erst deutlich später zu sehen. */
+  lateChance: 0.18,
+  /** Wie lange ein Chat als „live“ gilt (beide schreiben schnell hin und her), Minuten. */
+  liveWindowMin: 6,
+
+  /** Wahrscheinlichkeit, mehrere Nachrichten zu einer zusammenzufassen (KI schreibt gern 2). */
+  mergeChance: 0.55,
+
+  // ---- Watch-Schleife ----
+  pollMinSec: 25,
+  pollMaxSec: 75,
+};
+
+export type Settings = typeof defaultSettings;
+
+export function loadSettings(file = resolve(process.env.SNAPER_SETTINGS ?? "einstellungen.json")): Settings {
+  const s: Settings = { ...defaultSettings };
+  if (existsSync(file)) Object.assign(s, JSON.parse(readFileSync(file, "utf8")));
+  if (process.env.SNAPER_DRY_RUN) s.dryRun = process.env.SNAPER_DRY_RUN !== "0";
+  if (process.env.SNAPER_RESPONDER) s.responder = process.env.SNAPER_RESPONDER as Settings["responder"];
+  if (process.env.SNAPER_MODEL) s.model = process.env.SNAPER_MODEL;
+  return s;
+}

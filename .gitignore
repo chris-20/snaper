@@ -5,3 +5,7 @@ selectors.json
 # Chat-Dateien sind privat – nur die Vorlage wird eingecheckt
 chats/*
 !chats/_vorlage.md
+persona.md
+state/
+hooks.json
+einstellungen.json

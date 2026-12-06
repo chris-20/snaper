@@ -1,0 +1,20 @@
+{
+  "responder": "claude",
+  "model": "",
+  "dryRun": false,
+
+  "minInboundForHint": 20,
+  "minDaysForHint": 2,
+  "cooldownDaysAfterDecline": 10,
+  "maxDeclines": 2,
+
+  "sleepFrom": "23:30",
+  "sleepUntil": "08:00",
+  "busy": [{ "days": [1, 2, 3, 4, 5], "from": "09:00", "until": "12:00" }],
+  "lateChance": 0.18,
+  "liveWindowMin": 6,
+  "mergeChance": 0.55,
+
+  "pollMinSec": 25,
+  "pollMaxSec": 75
+}

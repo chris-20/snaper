@@ -1,29 +1,37 @@
 import { createInterface } from "node:readline/promises";
+import type { Decision } from "../conversation/phases.js";
 import type { ChatFile, ChatMessage } from "../memory/chatStore.js";
 
 export interface ReplyContext {
-  chat: ChatFile; // Notizen + gespeicherter Verlauf aus der .md-Datei
+  chat: ChatFile; // Notizen, Status, Verlauf (inkl. der neuen Nachrichten)
   incoming: ChatMessage[]; // was gerade neu reingekommen ist
+  maxPhase: number; // höchste erlaubte Phase (harte Regel)
+  now: Date;
+  /** Hinweis, falls ein vorheriger Versuch gegen eine Regel verstoßen hat. */
+  correction?: string;
 }
 
-/**
- * Entscheidet, WAS geantwortet wird. Austauschbar:
- * heute „du tippst es im Terminal“, später z. B. ein KI-Modell mit den Notizen.
- * `null` = nicht antworten. Leerzeilen trennen mehrere Nachrichten.
- */
+/** Entscheidet, WAS passiert: antworten, warten oder an dich übergeben. */
 export interface Responder {
-  reply(ctx: ReplyContext): Promise<string | null>;
+  decide(ctx: ReplyContext): Promise<Decision>;
 }
 
-/** Fragt im Terminal nach der Antwort. Leer lassen = nicht antworten. */
+/** Du tippst die Antwort selbst im Terminal. */
 export class ManualResponder implements Responder {
-  async reply({ chat, incoming }: ReplyContext): Promise<string | null> {
-    console.log(`\n💬 ${chat.name}:`);
+  async decide({ chat, incoming }: ReplyContext): Promise<Decision> {
+    console.log(`\n💬 ${chat.name} (Phase ${chat.status.phase}):`);
     for (const m of incoming) console.log(`   ${m.from}: ${m.text}`);
     const rl = createInterface({ input: process.stdin, output: process.stdout });
-    const answer = await rl.question("↪ Antwort (leer = überspringen, \\n = neue Nachricht): ");
+    const answer = await rl.question("↪ Antwort (leer = nicht antworten, \\n = neue Nachricht): ");
     rl.close();
-    const text = answer.replace(/\\n/g, "\n\n").trim();
-    return text || null;
+    const messages = answer.split("\\n").map((s) => s.trim()).filter(Boolean);
+    return {
+      action: messages.length ? "reply" : "wait",
+      messages,
+      phase: chat.status.phase,
+      proposedMeetup: false,
+      meetupResponse: "none",
+      notesAdd: [],
+    };
   }
 }
