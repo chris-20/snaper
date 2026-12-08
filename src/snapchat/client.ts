@@ -100,12 +100,14 @@ export class SnapchatClient {
     const convo = (await findOrThrow(this.page, "conversation")).first();
     const groups = await findOrThrow(convo, "messageGroup");
     const out: ChatMessage[] = [];
+    let from = "";
     for (const group of await groups.all()) {
       const senderLoc = await find(group, "messageSender");
-      const sender = senderLoc ? (await senderLoc.first().innerText()).trim() : "";
+      const sender = senderLoc ? (await senderLoc.first().innerText()).trim().split("\n")[0].trim() : "";
       const textLoc = await find(group, "messageText");
       if (!textLoc) continue;
-      const from = matchesAny(sender, statusText.me) ? ME : sender;
+      // Ohne Kopfzeile gehört die Gruppe zum vorherigen Absender.
+      if (sender) from = matchesAny(sender, statusText.me) ? ME : sender;
       for (const t of await textLoc.allInnerTexts()) {
         const text = t.trim();
         if (text && text !== sender) out.push({ from, text });

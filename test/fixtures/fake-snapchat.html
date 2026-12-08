@@ -39,12 +39,14 @@ function openChat(name) {
     let last = null, group;
     for (const [from, text] of c.msgs) {
       if (from !== last) {
-        group = document.createElement("li");
-        group.innerHTML = `<header>${from}</header>`;
-        log.appendChild(group); last = from;
+        // wie Snapchat Web: Kopfzeile mit Name + Uhrzeit, Nachrichten in verschachtelten li
+        const outer = document.createElement("li");
+        outer.innerHTML = `<header>${from}<br>19:14</header><ul></ul>`;
+        log.appendChild(outer); group = outer.querySelector("ul"); last = from;
       }
+      const li = document.createElement("li");
       const s = document.createElement("span"); s.dir = "auto"; s.textContent = text;
-      group.appendChild(s);
+      li.appendChild(s); group.appendChild(li);
     }
   };
   draw();

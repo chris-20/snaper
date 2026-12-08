@@ -89,7 +89,7 @@ export class SnapBot {
     );
 
     if (out.status === "sent" && !this.settings.dryRun) this.state.markSent(name);
-    const label = { sent: "✅ gesendet", wait: "⏸ keine Antwort nötig", handoff: "🙋 an dich übergeben", paused: "⏸ pausiert", "nothing-new": "·", error: "⚠️" }[out.status];
+    const label = { sent: this.settings.dryRun ? "🧪 dry-run, nicht gesendet" : "✅ gesendet", wait: "⏸ keine Antwort nötig", handoff: "🙋 an dich übergeben", paused: "⏸ pausiert", "nothing-new": "·", error: "⚠️" }[out.status];
     log(`${label} ${name}${out.messages.length ? ": " + out.messages.join(" | ") : ""}${out.reason ? ` (${out.reason})` : ""}`);
   }
 

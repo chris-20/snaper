@@ -24,9 +24,9 @@ export const defaultSelectors = {
   ],
   /** Bereich des geöffneten Chats mit den Nachrichten. */
   conversation: ['[role="log"]', 'main ul', "main"],
-  /** Eine Nachrichtengruppe (Absender + seine Nachrichten). */
-  messageGroup: ["li"],
-  /** Absendername innerhalb einer Gruppe (z. B. „ICH“ oder „Max“). */
+  /** Eine Nachrichtengruppe (Absender + seine Nachrichten). Snapchat verschachtelt li → nur äußere. */
+  messageGroup: ["li:not(li li)"],
+  /** Absendername innerhalb einer Gruppe (z. B. „ICH“ oder „Max“); nur die erste Zeile zählt, darunter steht die Uhrzeit. */
   messageSender: ["header", "span:first-child"],
   /** Einzelne Textnachricht innerhalb einer Gruppe. */
   messageText: ['span[dir="auto"]', "p"],
