@@ -14,6 +14,8 @@ export interface ClientOptions {
 }
 
 export interface ChatListEntry {
+  /** Chat-ID aus aria-labelledby="title-<ID>"; eindeutig, auch bei gleichen Anzeigenamen. */
+  id?: string;
   name: string;
   /** Rohtext unter dem Namen, z. B. „Neuer Snap · 3 Min.“ */
   status: string;
@@ -42,15 +44,23 @@ export class SnapchatClient {
     throw new Error("Chatliste nicht gefunden – eingeloggt? Sonst `npm run inspect`.");
   }
 
-  async listChats(): Promise<ChatListEntry[]> {
+  /** Zeilen + Chat-ID je Listeneintrag, in Listenreihenfolge. */
+  private async rows(): Promise<{ items: Locator; rows: { id?: string; lines: string[] }[] }> {
     const items = await findOrThrow(this.page, "chatListItem");
     const texts = await items.allInnerTexts();
-    return texts
-      .map((t) => t.split("\n").map((l) => l.trim()).filter(Boolean))
-      .filter((lines) => lines.length > 0)
-      .map(([name, ...rest]) => {
+    const ids = await items.evaluateAll((els) =>
+      els.map((el) => el.querySelector('[aria-labelledby^="title-"]')?.getAttribute("aria-labelledby")?.split(" ")[0].slice(6)),
+    );
+    return { items, rows: texts.map((t, i) => ({ id: ids[i] ?? undefined, lines: t.split("\n").map((l) => l.trim()).filter(Boolean) })) };
+  }
+
+  async listChats(): Promise<ChatListEntry[]> {
+    return (await this.rows()).rows
+      .filter((r) => r.lines.length > 0)
+      .map(({ id, lines: [name, ...rest] }) => {
         const status = rest.join(" · ");
         return {
+          id,
           name,
           status,
           hasNewSnap: matchesAny(status, statusText.newSnap),
@@ -59,11 +69,35 @@ export class SnapchatClient {
       });
   }
 
-  private async chatItem(name: string): Promise<Locator> {
-    const items = await findOrThrow(this.page, "chatListItem");
-    const item = items.filter({ hasText: name }).first();
-    if ((await item.count()) === 0) throw new Error(`Chat „${name}“ nicht in der Liste.`);
-    return item;
+  /**
+   * Wartet, bis sich die Chatliste ändert, oder bis `timeoutMs` um ist. true = es hat sich etwas geändert.
+   * Snapchat schiebt Neues über die eigene Verbindung ins DOM; wir hören nur zu und fragen nichts nach.
+   */
+  async waitForListChange(timeoutMs: number): Promise<boolean> {
+    const item = await find(this.page, "chatListItem");
+    if (!item) return sleep(timeoutMs).then(() => false);
+    return item.first().evaluate(
+      (el, ms) =>
+        new Promise<boolean>((done) => {
+          // Elternknoten mit beobachten: falls Snapchat die ganze Liste neu rendert
+          const list = el.closest('[role="list"]') ?? el.parentElement ?? document.body;
+          const root = list.parentElement ?? list;
+          const timer = setTimeout(() => (obs.disconnect(), done(false)), ms);
+          // 1 s nachwarten, damit das Rendern fertig ist, bevor wir lesen
+          const obs = new MutationObserver(() => (obs.disconnect(), clearTimeout(timer), setTimeout(() => done(true), 1000)));
+          obs.observe(root, { childList: true, subtree: true, characterData: true });
+        }),
+      timeoutMs,
+    );
+  }
+
+  /** `chat` = Chat-ID oder exakter Anzeigename (hasText träfe für „Max“ auch „Maxi“). */
+  private async chatItem(chat: string): Promise<Locator> {
+    const { items, rows } = await this.rows();
+    let i = rows.findIndex((r) => r.id === chat);
+    if (i < 0) i = rows.findIndex((r) => r.lines[0] === chat);
+    if (i < 0) throw new Error(`Chat „${chat}“ nicht in der Liste.`);
+    return items.nth(i);
   }
 
   /** Öffnet den Chat (Textansicht). */

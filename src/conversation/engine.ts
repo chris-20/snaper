@@ -37,9 +37,19 @@ export class ConversationEngine {
     send: (messages: string[]) => Promise<void>,
     opts: { record?: boolean } = {},
   ): Promise<Outcome> {
-    const { store, hooks, settings } = this.d;
-    const record = opts.record ?? true;
     if (!fresh.length) return { status: "nothing-new", messages: [] };
+    // Bei Fehler (Claude-Timeout, Senden schlägt fehl) Datei zurücksetzen, sonst gilt die Nachricht beim nächsten Versuch als schon bekannt.
+    const before = this.d.store.load(name);
+    try {
+      return await this.process(name, fresh, send, opts.record ?? true);
+    } catch (e) {
+      this.d.store.save(before);
+      throw e;
+    }
+  }
+
+  private async process(name: string, fresh: ChatMessage[], send: (messages: string[]) => Promise<void>, record: boolean): Promise<Outcome> {
+    const { store, hooks, settings } = this.d;
 
     const now = this.now();
     store.append(name, fresh.map((m) => ({ ...m, at: m.at ?? now })));

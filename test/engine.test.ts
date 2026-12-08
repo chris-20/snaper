@@ -91,3 +91,19 @@ test("Nachrichten zusammenfassen", () => {
   assert.deepEqual(mergeMessages(["haha 😂", "und du?"]), ["haha 😂 und du?"]);
   assert.deepEqual(mergeMessages(["ok"]), ["ok"]);
 });
+
+test("Claude-Fehler: Verlauf bleibt unverändert, zweiter Versuch sieht die Nachricht noch als neu", async () => {
+  const d = deps([{ messages: ["hey :)"] }]);
+  const engine = new ConversationEngine(d);
+  const real = d.responder.decide.bind(d.responder);
+  d.responder.decide = async () => { throw new Error("Zeitüberschreitung"); };
+  await assert.rejects(engine.handle("Lena", lena("hi"), async () => assert.fail()), /Zeitüberschreitung/);
+  assert.equal(d.store.load("Lena").history.length, 0, "nichts als gelesen gespeichert");
+
+  d.responder.decide = real;
+  const sent: string[][] = [];
+  const out = await engine.handle("Lena", lena("hi"), async (m) => void sent.push(m));
+  assert.equal(out.status, "sent");
+  assert.deepEqual(sent, [["hey :)"]]);
+  assert.deepEqual(d.store.load("Lena").history.map((m) => m.text), ["hi", "hey :)"]);
+});

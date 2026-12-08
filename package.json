@@ -15,7 +15,8 @@
     "test": "tsx --test test/*.test.ts",
     "sim": "tsx src/cli.ts sim",
     "status": "tsx src/cli.ts status",
-    "weiter": "tsx src/cli.ts weiter"
+    "weiter": "tsx src/cli.ts weiter",
+    "dashboard": "tsx src/cli.ts dashboard"
   },
   "dependencies": {
     "playwright-core": "^1.49.0"

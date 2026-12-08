@@ -6,6 +6,10 @@
 <main id="main"></main>
 <script>
 const chats = {
+  // steht vor Max: ein Teiltext-Vergleich würde für „Max“ diesen Chat öffnen
+  Maxi: { status: "Empfangen · 1 Tag", msgs: [["Maxi", "na"]] },
+  // zweiter Kontakt, der auch „Max“ heißt (andere Chat-ID), steht ebenfalls vor Max
+  Max2: { name: "Max", status: "Empfangen · 2 Tage", msgs: [["Max", "ich bin der andere"]] },
   Max:  { status: "Neuer Chat · 2 Min.", msgs: [["Max", "hey"], ["ME", "yo"], ["Max", "was machst du heute?"]] },
   Lisa: { status: "Neuer Snap · 1 Min.", snap: true, msgs: [["Lisa", "schau mal"]] },
   Tom:  { status: "Empfangen · 3 Std.", msgs: [["Tom", "ok"]] },
@@ -19,7 +23,7 @@ function renderList() {
     const li = document.createElement("li");
     li.setAttribute("role", "listitem");
     // wie Snapchat Web: aria-labelledby="title-<Chat-ID>", offener Chat steht in der URL
-    li.innerHTML = `<div aria-labelledby="title-${name} status-${name}"><div>${name}</div><div>${c.status}</div></div>`;
+    li.innerHTML = `<div aria-labelledby="title-${name} status-${name}"><div>${c.name ?? name}</div><div>${c.status}</div></div>`;
     li.onclick = () => (c.snap ? openSnap(name) : openChat(name));
     list.appendChild(li);
   }

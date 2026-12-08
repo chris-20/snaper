@@ -40,8 +40,9 @@ export const defaultSettings = {
   mergeChance: 0.55,
 
   // ---- Watch-Schleife ----
-  pollMinSec: 25,
-  pollMaxSec: 75,
+  /** Der Bot wacht bei Änderungen der Chatliste auf. Dies ist nur das Sicherheitsnetz, falls keine Änderung erkannt wird. */
+  pollMinSec: 240,
+  pollMaxSec: 480,
 };
 
 export type Settings = typeof defaultSettings;

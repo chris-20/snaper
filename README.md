@@ -33,6 +33,21 @@ snaper verbindet sich nur damit und startet keinen eigenen Browser.
 | `npm run sim -- "Lena"` | **Simulator ohne Browser**: du spielst Lena, der Bot antwortet |
 | `npm run status` | Phase pro Chat, Pausen, geplante Antworten |
 | `npm run weiter -- "Max" ["So 14 Uhr Stadtwald"]` | Pause aufheben, optional Treffen eintragen |
+| `npm run dashboard` | **Cockpit** im Browser: http://127.0.0.1:4777 |
+
+## Cockpit
+
+`npm run dashboard` läuft neben `npm run watch` und zeigt live (alle 3 s):
+
+- ob der Bot läuft und was er gerade tut (Lebenszeichen in `state/state.json`)
+- welche Chats wer dran hat: 🙋 du (Übergabe), ⏰ Bot antwortet um …, ⏳ wartet auf Antwort, 💭 unbeantwortet
+- Verlauf, Phase, wie weit der Bot gerade gehen darf und was bis zum Treffen noch fehlt
+- Live-Log (`state/bot.log` + `state/events.log`)
+
+Ändern kannst du dort: Antwortzeit (jetzt / später / gar nicht), Phase, Notizen, Pause, Treffen,
+sowie `persona.md`, `playbook/gespraech.md`, `einstellungen.json` und `hooks.json`.
+Der Bot übernimmt Einstellungen beim nächsten Durchlauf, „Jetzt antworten“ weckt ihn sofort.
+Das Cockpit lauscht nur auf 127.0.0.1.
 
 ## Wie der Bot antwortet
 
@@ -153,6 +168,7 @@ src/
   hooks/builtin.ts         eingebaute Hooks
   app.ts                   setzt alles zusammen – hier Module tauschen
   bot.ts                   Snapchat-Bot: scannen → planen → fällige Chats beantworten
+  dashboard.ts/.html       Cockpit: Übersicht + Bearbeiten im Browser
   sim.ts                   Simulator im Terminal
   cli.ts                   Befehle
 ```

@@ -17,6 +17,6 @@
   "liveStayMaxSec": 150,
   "mergeChance": 0.55,
 
-  "pollMinSec": 25,
-  "pollMaxSec": 75
+  "pollMinSec": 240,
+  "pollMaxSec": 480
 }

@@ -63,10 +63,11 @@ export function userPrompt(ctx: ReplyContext, historyLimit = 60): string {
     return `[${stamp(m.at)}] ${who}: ${m.text}${i >= firstNew ? "   ← neu" : ""}`;
   });
 
-  return `Chat mit: ${chat.name}
+  const name = chat.name.replace(/ \(\d+\)$/, ""); // „Max (2)“ ist nur unser Schlüssel für den zweiten Max
+  return `Chat mit: ${name}
 Jetzt: ${stamp(now)}
 
-## Notizen zu ${chat.name}
+## Notizen zu ${name}
 ${chat.notes || "(noch keine)"}
 
 ## Stand

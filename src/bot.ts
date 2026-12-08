@@ -1,14 +1,21 @@
+import { appendFileSync } from "node:fs";
 import { ConversationEngine } from "./conversation/engine.js";
 import { planReply } from "./conversation/schedule.js";
 import type { StateStore } from "./conversation/state.js";
 import type { HookBus } from "./hooks/bus.js";
 import { betweenBurstsDelay, between, readingDelay, sleep, thinkingDelay } from "./human/timing.js";
 import { newMessages, SNAP_MARKER, type ChatMessage, type ChatStore } from "./memory/chatStore.js";
-import type { Settings } from "./settings.js";
+import { loadSettings, type Settings } from "./settings.js";
 import type { SnapchatClient } from "./snapchat/client.js";
 
 const t = (d: Date) => d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-const log = (...a: unknown[]) => console.log(t(new Date()), ...a);
+/** Neben state.json des laufenden Bots (Tests schreiben so nicht ins echte Log). */
+let logFile: string | undefined;
+/** Konsole + bot.log, damit das Dashboard mitlesen kann. */
+const log = (...a: unknown[]) => {
+  console.log(t(new Date()), ...a);
+  if (logFile) appendFileSync(logFile, `${new Date().toISOString()} ${a.join(" ")}\n`);
+};
 
 /**
  * Snapchat-Bot: bemerkt neue Snaps/Chats, plant eine realistische Antwortzeit,
@@ -23,21 +30,25 @@ export class SnapBot {
     private engine: ConversationEngine,
     private hooks: HookBus,
     private settings: Settings,
-  ) {}
+  ) {
+    logFile = state.logFile;
+  }
 
   /** Neue Aktivität bemerken und Antwortzeit planen. Öffnet nichts. */
   async scan(): Promise<void> {
     const now = new Date();
     for (const c of await this.sc.listChats()) {
-      if (!(c.hasNewSnap || c.hasNewChat) || this.state.isQueued(c.name)) continue;
-      const chat = this.store.load(c.name);
+      if (!(c.hasNewSnap || c.hasNewChat)) continue;
+      const key = this.state.chatKey(c.id, c.name);
+      if (this.state.isQueued(key)) continue;
+      const chat = this.store.load(key);
       if (chat.status.paused) continue;
       const plan = planReply(
-        { now, noticedAt: now, lastOutAt: this.state.lastOut(c.name), firstContact: chat.history.length === 0 },
+        { now, noticedAt: now, lastOutAt: this.state.lastOut(key), firstContact: chat.history.length === 0 },
         this.settings,
       );
-      this.state.enqueue(c.name, plan.dueAt, now, plan.why);
-      log(`📥 ${c.name}: ${c.hasNewSnap ? "Snap" : "Chat"} → schau rein um ${t(plan.dueAt)} (${plan.why})`);
+      this.state.enqueue(key, plan.dueAt, now, plan.why);
+      log(`📥 ${key}: ${c.hasNewSnap ? "Snap" : "Chat"} → schau rein um ${t(plan.dueAt)} (${plan.why})`);
     }
   }
 
@@ -46,28 +57,34 @@ export class SnapBot {
     for (const name of this.state.due()) {
       try {
         await this.handle(name);
-      } catch (e) {
-        log(`⚠️ ${name}: ${(e as Error).message}`);
-      } finally {
         this.state.dequeue(name);
+      } catch (e) {
+        // Chat ist schon geöffnet (= gelesen), hasNewChat also weg: selbst neu einplanen, sonst bleibt die Nachricht unbeantwortet.
+        const retry = new Date(Date.now() + between(Math.random, 2, 5) * 60_000);
+        this.state.enqueue(name, retry, new Date(), "neuer Versuch nach Fehler");
+        log(`⚠️ ${name}: ${(e as Error).message} → neuer Versuch um ${t(retry)}`);
       }
       await sleep(between(Math.random, 2000, 6000));
     }
   }
 
+  /** `name` = Chat-Schlüssel aus scan (Anzeigename, bei Doppelten „Name (2)“). */
   async handle(name: string): Promise<void> {
-    const entry = (await this.sc.listChats()).find((c) => c.name === name);
+    this.state.beat(`bei ${name}`, 10 * 60_000);
+    const entry = (await this.sc.listChats()).find((c) => this.state.chatKey(c.id, c.name) === name);
+    // Über die ID bedienen, damit bei gleichen Anzeigenamen der richtige Chat aufgeht.
+    const ref = entry?.id ?? name;
     const fresh: ChatMessage[] = [];
 
     if (entry?.hasNewSnap) {
       log(`📸 ${name}: Snap ansehen`);
-      await this.sc.viewSnap(name);
+      await this.sc.viewSnap(ref);
       await this.hooks.emit("snap:viewed", name);
-      fresh.push({ from: name, text: SNAP_MARKER });
+      fresh.push({ from: entry.name, text: SNAP_MARKER });
       await sleep(between(Math.random, 800, 2500));
     }
 
-    await this.sc.openChat(name);
+    await this.sc.openChat(ref);
     try {
       // Live = Gegenüber hat kurz nach unserer letzten Nachricht geantwortet (wie in planReply).
       const last = this.state.lastOut(name);
@@ -77,7 +94,7 @@ export class SnapBot {
       while (live && sent && (await this.waitInChat(name))) sent = await this.answer(name, []);
     } finally {
       // Wie ein Mensch: nach dem Lesen/Schreiben raus aus dem Chat, statt stundenlang drin zu „sitzen“.
-      await this.sc.closeChat(name).catch((e) => log(`⚠️ Chat ${name} nicht geschlossen: ${(e as Error).message}`));
+      await this.sc.closeChat(ref).catch((e) => log(`⚠️ Chat ${name} nicht geschlossen: ${(e as Error).message}`));
     }
   }
 
@@ -85,6 +102,7 @@ export class SnapBot {
   private async waitInChat(name: string): Promise<boolean> {
     const until = Date.now() + between(Math.random, this.settings.liveStayMinSec, this.settings.liveStayMaxSec) * 1000 * this.sc.mood;
     while (Date.now() < until) {
+      this.state.beat(`wartet im Chat ${name} auf Antwort`, 10 * 60_000);
       await sleep(between(Math.random, 2000, 5000));
       if (newMessages(this.store.load(name).history, await this.sc.readMessages()).length) return true;
     }
@@ -124,12 +142,20 @@ export class SnapBot {
     for (const q of this.state.queued()) log(`   geplant: ${q.chat} um ${t(new Date(q.dueAt))}`);
     for (;;) {
       try {
+        Object.assign(this.settings, loadSettings()); // Änderungen aus dem Dashboard ohne Neustart
+        this.state.beat("prüft Chats", 10 * 60_000);
         await this.scan();
         await this.processDue();
       } catch (e) {
         log(`⚠️ ${(e as Error).message}`);
       }
-      await sleep(between(Math.random, this.settings.pollMinSec, this.settings.pollMaxSec) * 1000);
+      // Aufwachen bei Änderung der Chatliste, beim nächsten fälligen Chat oder spätestens nach dem Sicherheitsnetz.
+      const nextDue = Math.min(...this.state.queued().map((q) => new Date(q.dueAt).getTime()));
+      const fallback = between(Math.random, this.settings.pollMinSec, this.settings.pollMaxSec) * 1000;
+      const wait = Math.max(1000, Math.min(fallback, nextDue - Date.now()));
+      this.state.beat("wartet auf neue Nachrichten", wait);
+      // … oder wenn du im Dashboard die Antwortzeit änderst (state.json).
+      await Promise.race([this.sc.waitForListChange(wait).catch(() => sleep(wait)), this.state.changed(wait)]);
     }
   }
 }

@@ -22,7 +22,8 @@ const HELP = `snaper – Befehle:
   npm run sim   -- "Lena"                Simulator ohne Browser: du spielst Lena
   npm run status                         Phasen, Pausen, geplante Antworten
   npm run weiter -- "Max" ["Sa 15 Uhr Stadtwald"]
-                                         Pause aufheben (optional: Treffen eintragen)`;
+                                         Pause aufheben (optional: Treffen eintragen)
+  npm run dashboard                      Cockpit im Browser: http://127.0.0.1:4777`;
 
 async function withSnapchat<T>(fn: (sc: SnapchatClient) => Promise<T>): Promise<T> {
   const { page, close } = await connect();
@@ -62,9 +63,9 @@ async function main() {
       const [name] = args;
       if (!name) throw new Error('Name fehlt: npm run read -- "Max"');
       await withSnapchat(async (sc) => {
-        await sc.openChat(name);
+        await sc.openChat(state.chatId(name) ?? name);
         for (const m of await sc.readMessages()) console.log(`${m.from === ME ? "→" : "←"} ${m.from}: ${m.text}`);
-        await sc.closeChat(name);
+        await sc.closeChat(state.chatId(name) ?? name);
       });
       break;
     }
@@ -73,12 +74,12 @@ async function main() {
       const text = rest.join(" ").replace(/\\n/g, "\n\n");
       if (!name || !text) throw new Error('Benutzung: npm run send -- "Max" "hey 👋"');
       await withSnapchat(async (sc) => {
-        await sc.openChat(name);
+        await sc.openChat(state.chatId(name) ?? name);
         await sc.sendReply(text);
         app.store.append(name, splitIntoBursts(text).map((t) => ({ from: ME, text: t })));
         state.markSent(name);
         console.log(`✅ an ${name} gesendet`);
-        await sc.closeChat(name);
+        await sc.closeChat(state.chatId(name) ?? name);
       });
       break;
     }
@@ -110,6 +111,14 @@ async function main() {
       if (!name) throw new Error('Benutzung: npm run weiter -- "Max" ["Sa 15 Uhr Stadtwald"]');
       app.store.updateStatus(name, { paused: false, pauseReason: undefined, ...(meetup ? { meetup, phase: 7 } : {}) });
       console.log(`▶️ ${name} läuft wieder${meetup ? ` – Treffen: ${meetup}` : ""}`);
+      break;
+    }
+    case "dashboard": {
+      const { createDashboard } = await import("./dashboard.js");
+      const port = Number(process.env.SNAPER_DASHBOARD_PORT ?? 4777);
+      // Nur localhost: Das Dashboard zeigt private Chats und kann sie ändern.
+      createDashboard().listen(port, "127.0.0.1", () => console.log(`🖥  Cockpit: http://127.0.0.1:${port}`));
+      await new Promise(() => {});
       break;
     }
     default:

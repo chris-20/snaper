@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>snaper · Cockpit</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262b36; --text: #e6e8ee; --dim: #8a91a3;
+    --green: #3ecf8e; --red: #ff6b6b; --amber: #f5b84a; --blue: #5aa9ff; --violet: #b48cff; --yellow: #fffc00;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { background: #222734; border: 1px solid var(--line); border-radius: 8px; padding: 6px 11px; cursor: pointer; }
+  button:hover { border-color: #3a4152; }
+  button.primary { background: var(--yellow); color: #111; border-color: var(--yellow); font-weight: 600; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+  input, select, textarea { background: #10131a; border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; width: 100%; }
+  textarea { resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  label { display: block; color: var(--dim); font-size: 12px; margin: 10px 0 4px; }
+
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 15px; margin: 0; letter-spacing: .02em; }
+  header h1 span { color: var(--yellow); }
+  .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); flex: none; }
+  .pulse.on { background: var(--green); box-shadow: 0 0 0 0 rgba(62,207,142,.6); animation: pulse 2s infinite; }
+  .pulse.off { background: var(--red); }
+  @keyframes pulse { to { box-shadow: 0 0 0 9px rgba(62,207,142,0); } }
+  @media (prefers-reduced-motion: reduce) { .pulse.on { animation: none; } }
+  .botline { display: flex; align-items: center; gap: 9px; }
+  .botline small { color: var(--dim); }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
+  .badge.warn { color: var(--amber); border-color: #5a4520; }
+  nav { margin-left: auto; display: flex; gap: 6px; }
+  nav button[aria-pressed="true"] { background: #2b3242; border-color: #46506a; }
+
+  main { display: grid; grid-template-columns: 300px 1fr 330px; min-height: 0; }
+  main.files { grid-template-columns: 1fr; }
+  aside, section { min-height: 0; overflow: auto; }
+  #list { border-right: 1px solid var(--line); padding: 10px; }
+  .group h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 14px 6px 6px; display: flex; justify-content: space-between; }
+  .chat { display: block; width: 100%; text-align: left; border: 1px solid transparent; background: transparent; padding: 9px 10px; border-radius: 10px; margin-bottom: 2px; }
+  .chat:hover { background: #1b1f28; }
+  .chat.sel { background: #1f2430; border-color: #343b4c; }
+  .chat .row { display: flex; justify-content: space-between; gap: 8px; }
+  .chat b { font-weight: 600; }
+  .chat .meta { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag { font-size: 11px; color: var(--dim); white-space: nowrap; }
+  .t-du { color: var(--red); } .t-bot { color: var(--amber); } .t-sie { color: var(--blue); } .t-offen { color: var(--violet); }
+
+  #conv { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+  #convhead { padding: 12px 18px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  #convhead h2 { margin: 0; font-size: 18px; }
+  .phasebar { display: flex; gap: 3px; }
+  .phasebar i { width: 26px; height: 6px; border-radius: 3px; background: #2a2f3b; }
+  .phasebar i.done { background: var(--yellow); }
+  .phasebar i.cap { outline: 1px dashed var(--dim); outline-offset: 1px; }
+  #msgs { padding: 18px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+  .day { align-self: center; color: var(--dim); font-size: 11px; margin: 12px 0 4px; }
+  .msg { max-width: 68%; padding: 7px 11px; border-radius: 14px; background: #222836; align-self: flex-start; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.me { align-self: flex-end; background: #2c3a55; }
+  .msg.marker { align-self: center; background: transparent; color: var(--dim); font-style: italic; font-size: 12px; }
+  .msg time { display: block; font-size: 10.5px; color: var(--dim); margin-top: 2px; text-align: right; }
+  .empty { color: var(--dim); padding: 40px; text-align: center; }
+
+  #side { border-left: 1px solid var(--line); padding: 14px 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+  .card h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+  .big { font-size: 15px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .meter { height: 6px; background: #2a2f3b; border-radius: 3px; overflow: hidden; margin: 3px 0 8px; }
+  .meter i { display: block; height: 100%; background: var(--green); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--text); font-size: 13px; }
+  .check input { width: auto; }
+  .alert { border-color: #5a2a2a; background: #221416; }
+
+  #log { grid-column: 1 / -1; border-top: 1px solid var(--line); max-height: 0; overflow: auto; transition: max-height .2s; font: 12px/1.5 ui-monospace, Menlo, monospace; background: #0b0d11; }
+  #log.open { max-height: 32vh; padding: 8px 18px; }
+  #log div { white-space: pre-wrap; }
+  #log .ev { color: var(--yellow); }
+  #log time { color: var(--dim); margin-right: 8px; }
+  body.withlog { grid-template-rows: auto minmax(0, 1fr) auto; }
+
+  #files { padding: 18px; display: grid; grid-template-rows: auto 1fr auto; gap: 10px; min-height: 0; }
+  #files textarea { height: 100%; min-height: 60vh; }
+  .hint { color: var(--dim); font-size: 12px; }
+  #toast { position: fixed; bottom: 18px; right: 18px; background: #222836; border: 1px solid var(--line); padding: 9px 14px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  #toast.err { border-color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <h1>snaper <span>●</span> Cockpit</h1>
+  <div class="botline" role="status" aria-live="polite"><div id="pulse" class="pulse"></div><span id="botText">…</span><small id="botSub"></small></div>
+  <span id="badges"></span>
+  <nav>
+    <button id="tabChats" aria-pressed="true">Chats</button>
+    <button id="tabFiles" aria-pressed="false">Dateien &amp; Einstellungen</button>
+    <button id="tabLog" aria-pressed="false">Live-Log</button>
+  </nav>
+</header>
+
+<main id="main">
+  <aside id="list"></aside>
+  <section id="conv"><div id="convhead"></div><div id="msgs"><div class="empty">Links einen Chat wählen.</div></div></section>
+  <aside id="side"></aside>
+  <section id="files" hidden>
+    <div class="btns" id="fileTabs"></div>
+    <textarea id="fileText" spellcheck="false" aria-label="Dateiinhalt"></textarea>
+    <div class="btns"><button class="primary" id="fileSave">Speichern</button><span class="hint" id="fileHint"></span></div>
+  </section>
+</main>
+<div id="log" aria-label="Live-Log"></div>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const api = async (path, body) => {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+};
+const toast = (t, err) => { const el = $("#toast"); el.textContent = t; el.className = "show" + (err ? " err" : ""); clearTimeout(toast.t); toast.t = setTimeout(() => (el.className = ""), 2200); };
+const hhmm = (d) => new Date(d).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+function rel(ms) {
+  const s = Math.round(Math.abs(ms) / 1000), fut = ms > 0;
+  const t = s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} Min.` : s < 86400 ? `${(s / 3600).toFixed(1).replace(".", ",")} Std.` : `${Math.round(s / 86400)} Tg.`;
+  return fut ? `in ${t}` : `vor ${t}`;
+}
+
+const TURN = {
+  du: ["Du bist dran", "🙋"],
+  bot: ["Bot antwortet gleich", "⏰"],
+  offen: ["Unbeantwortet", "💭"],
+  sie: ["Wartet auf Antwort", "⏳"],
+  leer: ["Noch nichts", "·"],
+};
+
+let ov = null, sel = localStorage.sel || null, cur = null, dirty = false, skew = 0;
+
+// ---------- Übersicht ----------
+async function refresh() {
+  try { ov = await api("/api/overview"); } catch { $("#botText").textContent = "Dashboard-Server nicht erreichbar"; $("#pulse").className = "pulse off"; return; }
+  skew = Date.now() - new Date(ov.now).getTime();
+  renderBot(); renderList(); renderLog();
+  if (sel) loadChat(sel, false);
+}
+
+function renderBot() {
+  const b = ov.bot, now = Date.now() - skew;
+  const alive = b && now < new Date(b.nextAt).getTime() + 90_000;
+  $("#pulse").className = "pulse " + (alive ? "on" : "off");
+  $("#botText").textContent = !b ? "Bot war noch nie an" : alive ? `Bot läuft · ${b.doing}` : "Bot läuft nicht";
+  $("#botSub").textContent = !b ? "npm run watch" : alive
+    ? (b.doing.startsWith("wartet auf n") ? `nächster Scan spätestens ${rel(new Date(b.nextAt) - now)}` : `seit ${rel(new Date(b.at) - now).replace("vor ", "")}`)
+    : `letztes Lebenszeichen ${rel(new Date(b.at) - now)} · npm run watch`;
+  const s = ov.settings, h = new Date().toTimeString().slice(0, 5);
+  const asleep = s.sleepFrom > s.sleepUntil ? h >= s.sleepFrom || h < s.sleepUntil : h >= s.sleepFrom && h < s.sleepUntil;
+  $("#badges").innerHTML =
+    (s.dryRun ? `<span class="badge warn">Dry-Run: sendet nichts</span> ` : "") +
+    `<span class="badge">${esc(s.responder === "manual" ? "manuell" : "Claude " + (s.model || "Standard"))}</span> ` +
+    (asleep ? `<span class="badge">😴 Schlafenszeit bis ${esc(s.sleepUntil)}</span>` : "");
+}
+
+function renderList() {
+  const now = Date.now() - skew;
+  const by = {};
+  for (const c of ov.chats) (by[c.turn] ||= []).push(c);
+  by.bot?.sort((a, b) => a.queue.dueAt.localeCompare(b.queue.dueAt));
+  for (const k of ["du", "sie", "offen", "leer"]) by[k]?.sort((a, b) => String(b.last?.at).localeCompare(String(a.last?.at)));
+  $("#list").innerHTML = Object.keys(TURN).filter((k) => by[k]).map((k) => `
+    <div class="group"><h3><span>${TURN[k][1]} ${TURN[k][0]}</span><span>${by[k].length}</span></h3>
+    ${by[k].map((c) => {
+      const tag = k === "bot" ? `<span class="tag t-bot">${rel(new Date(c.queue.dueAt) - now)}</span>`
+        : k === "du" ? `<span class="tag t-du">Übergabe</span>`
+        : c.last?.at ? `<span class="tag t-${k}">${rel(new Date(c.last.at) - now)}</span>` : "";
+      const meta = k === "du" ? c.pauseReason : k === "bot" ? c.queue.why : c.last ? `${c.last.from === "Ich" ? "Du: " : ""}${c.last.text}` : "";
+      return `<button class="chat ${c.name === sel ? "sel" : ""}" data-name="${esc(c.name)}">
+        <div class="row"><b>${esc(c.name)}</b>${tag}</div>
+        <div class="meta">Phase ${c.phase} ${esc(c.phaseLabel)}${c.meetup ? " · 📅 " + esc(c.meetup) : ""}</div>
+        <div class="meta">${esc(meta)}</div></button>`;
+    }).join("")}</div>`).join("") || `<div class="empty">Noch keine Chats in chats/</div>`;
+}
+$("#list").addEventListener("click", (e) => {
+  const b = e.target.closest(".chat"); if (!b) return;
+  if (dirty && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
+  dirty = false; sel = localStorage.sel = b.dataset.name; renderList(); loadChat(sel, true);
+});
+
+// ---------- Ein Chat ----------
+async function loadChat(name, fresh) {
+  let c;
+  try { c = await api("/api/chat?name=" + encodeURIComponent(name)); } catch (e) { return toast(e.message, true); }
+  const grew = !cur || cur.name !== c.name || cur.history.length !== c.history.length;
+  cur = c;
+  renderHead(); renderMsgs(grew);
+  if (fresh || !dirty) renderSide();
+  else renderQueueCard();
+}
+
+function renderHead() {
+  const c = cur, st = c.status;
+  const bar = [1,2,3,4,5,6,7].map((p) => `<i class="${p <= st.phase ? "done" : ""} ${p === c.gate.maxPhase ? "cap" : ""}" title="${p} ${esc(c.phases[p])}"></i>`).join("");
+  $("#convhead").innerHTML = `<h2>${esc(c.name)}</h2>
+    <div class="phasebar" aria-label="Phase ${st.phase} von 7">${bar}</div>
+    <span>Phase ${st.phase} · ${esc(c.phases[st.phase])}</span>
+    <span class="tag">erlaubt bis ${c.gate.maxPhase} (${esc(c.phases[c.gate.maxPhase])})</span>
+    ${st.meetup ? `<span class="badge">📅 ${esc(st.meetup)}</span>` : ""}`;
+}
+
+function renderMsgs(scroll) {
+  const box = $("#msgs");
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  let day = "";
+  box.innerHTML = cur.history.map((m) => {
+    const d = m.at ? new Date(m.at) : null;
+    const dl = d ? d.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" }) : "";
+    const sep = dl !== day ? `<div class="day">${(day = dl)}</div>` : "";
+    const marker = /^\[.*\]$/.test(m.text);
+    return sep + `<div class="msg ${m.from === "Ich" ? "me" : ""} ${marker ? "marker" : ""}">${esc(m.text)}${d && !marker ? `<time>${hhmm(d)}</time>` : ""}</div>`;
+  }).join("") || `<div class="empty">Noch kein Verlauf.</div>`;
+  if (scroll || atBottom) box.scrollTop = box.scrollHeight;
+}
+
+function queueCardHtml() {
+  const q = cur.queue, now = Date.now() - skew;
+  return `<div class="card" id="qcard"><h4>Antwortzeit</h4>
+    <div class="big">${q ? `⏰ ${hhmm(q.dueAt)} <span class="tag">(${rel(new Date(q.dueAt) - now)})</span>` : "nichts geplant"}</div>
+    ${q ? `<div class="hint">${esc(q.why)}</div>` : `<div class="hint">Der Bot plant selbst, sobald eine neue Nachricht in der Liste auftaucht.</div>`}
+    <div class="btns">
+      <button data-q="0">Jetzt antworten</button><button data-q="15">in 15 Min.</button><button data-q="60">in 1 Std.</button>
+      ${q ? `<button data-q="null">Nicht antworten</button>` : ""}
+    </div></div>`;
+}
+function renderQueueCard() { const el = $("#qcard"); if (el) el.outerHTML = queueCardHtml(); }
+
+function renderSide() {
+  const c = cur, st = c.status, g = c.gate;
+  const pct = (a, b) => Math.min(100, Math.round((a / b) * 100));
+  const ready = g.maxPhase >= 4;
+  $("#side").innerHTML = `
+    ${st.paused ? `<div class="card alert"><h4>🙋 Übergabe an dich</h4><div>${esc(st.pauseReason || "pausiert")}</div>
+      <div class="hint" style="margin-top:6px">Antworte selbst in Snapchat, dann hier fortsetzen.</div>
+      <label for="resumeMeet">Treffen eintragen (optional)</label><input id="resumeMeet" placeholder="Sa 15 Uhr Stadtwald" value="${esc(st.meetup)}">
+      <div class="btns"><button class="primary" id="resume">▶ Bot übernimmt wieder</button></div></div>` : ""}
+    ${queueCardHtml()}
+    <div class="card"><h4>Treffen-Regeln</h4>
+      ${g.declines >= g.maxDeclines ? `<div>Nach ${g.declines} Absagen fragt der Bot nie wieder von sich aus.</div>` : ready ? `<div>✅ Andeuten erlaubt${g.maxPhase >= 5 ? ", Vorschlagen erlaubt" : ""}.</div>` : `
+      <div>Nachrichten von ${esc(c.name)}: ${g.inbound}/${g.inboundNeeded}</div><div class="meter"><i style="width:${pct(g.inbound, g.inboundNeeded)}%"></i></div>
+      <div>Tage mit Nachrichten: ${g.days}/${g.daysNeeded}</div><div class="meter"><i style="width:${pct(g.days, g.daysNeeded)}%"></i></div>`}
+      ${st.lastDecline ? `<div class="hint">Letzte Absage: ${esc(st.lastDecline)}</div>` : ""}
+    </div>
+    <form class="card" id="form"><h4>Status &amp; Notizen</h4>
+      <div class="grid2">
+        <div><label for="f-phase">Phase</label><select id="f-phase">${[1,2,3,4,5,6,7].map((p) => `<option value="${p}" ${p === st.phase ? "selected" : ""}>${p} ${esc(c.phases[p])}</option>`).join("")}</select></div>
+        <div><label for="f-first">Erster Kontakt</label><input id="f-first" value="${esc(st.firstContact)}" placeholder="JJJJ-MM-TT"></div>
+        <div><label for="f-asks">Treffen vorgeschlagen</label><input id="f-asks" type="number" min="0" value="${st.meetAsks}"></div>
+        <div><label for="f-dec">Absagen</label><input id="f-dec" type="number" min="0" value="${st.declines}"></div>
+      </div>
+      <label for="f-meet">Vereinbartes Treffen</label><input id="f-meet" value="${esc(st.meetup)}" placeholder="leer = keins">
+      <label class="check"><input type="checkbox" id="f-paused" ${st.paused ? "checked" : ""}> Bot pausieren (du schreibst selbst)</label>
+      <label for="f-reason">Pausegrund</label><input id="f-reason" value="${esc(st.pauseReason)}" placeholder="z. B. schreib ich selbst">
+      <label for="f-notes">Notizen (liest Claude bei jeder Antwort)</label>
+      <textarea id="f-notes" rows="10">${esc(c.notes)}</textarea>
+      <div class="btns"><button class="primary" type="submit">Speichern</button><span class="hint" id="dirtyHint"></span></div>
+    </form>`;
+}
+
+$("#side").addEventListener("input", (e) => { if (e.target.closest("#form")) { dirty = true; $("#dirtyHint").textContent = "ungespeichert"; } });
+$("#side").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const v = (id) => $(id).value;
+  try {
+    await api("/api/chat?name=" + encodeURIComponent(cur.name), {
+      notes: v("#f-notes"),
+      status: { phase: +v("#f-phase"), firstContact: v("#f-first"), meetAsks: +v("#f-asks"), declines: +v("#f-dec"), meetup: v("#f-meet"), paused: $("#f-paused").checked, pauseReason: v("#f-reason") },
+    });
+    dirty = false; toast("Gespeichert"); refresh(); loadChat(cur.name, true);
+  } catch (err) { toast(err.message, true); }
+});
+$("#side").addEventListener("click", async (e) => {
+  const q = e.target.dataset?.q;
+  try {
+    if (q !== undefined) {
+      await api("/api/queue?name=" + encodeURIComponent(cur.name), { inMin: q === "null" ? null : +q });
+      toast(q === "null" ? "Geplante Antwort entfernt" : q === "0" ? "Bot antwortet sofort" : `Bot antwortet in ${q} Min.`);
+    } else if (e.target.id === "resume") {
+      const meetup = $("#resumeMeet").value.trim();
+      await api("/api/chat?name=" + encodeURIComponent(cur.name), { status: { paused: false, ...(meetup ? { meetup, phase: 7 } : {}) } });
+      dirty = false; toast("Bot übernimmt wieder");
+    } else return;
+    await refresh(); loadChat(cur.name, true);
+  } catch (err) { toast(err.message, true); }
+});
+
+// ---------- Log ----------
+function renderLog() {
+  const box = $("#log"); if (!box.classList.contains("open")) return;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.innerHTML = ov.log.map(({ src, l }) => {
+    const [ts, ...rest] = l.split(" ");
+    const d = new Date(ts);
+    return `<div class="${src === "event" ? "ev" : ""}"><time>${isNaN(d) ? "" : d.toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time>${esc(rest.join(" "))}</div>`;
+  }).join("") || "<div>Noch nichts geloggt.</div>";
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+$("#tabLog").onclick = () => {
+  const open = $("#log").classList.toggle("open");
+  document.body.classList.toggle("withlog", open);
+  $("#tabLog").setAttribute("aria-pressed", open);
+  if (open) { renderLog(); $("#log").scrollTop = 1e9; }
+};
+
+// ---------- Dateien ----------
+let file = "einstellungen.json", fileDirty = false;
+const HINTS = {
+  "einstellungen.json": "Der laufende Bot übernimmt die Änderungen beim nächsten Scan. Nur das Modell braucht einen Neustart.",
+  "persona.md": "Wer du bist und wie du schreibst. Claude liest die Datei bei jeder Antwort neu.",
+  "playbook/gespraech.md": "Gesprächsleitfaden und Phasen. Claude liest die Datei bei jeder Antwort neu.",
+  "hooks.json": "Eigene Hook-Befehle. Gilt nach einem Neustart von npm run watch.",
+};
+async function openFile(name) {
+  if (fileDirty && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
+  const f = await api("/api/file?name=" + encodeURIComponent(name));
+  file = name; fileDirty = false;
+  $("#fileTabs").innerHTML = f.files.map((n) => `<button data-file="${esc(n)}" aria-pressed="${n === name}">${esc(n)}</button>`).join("");
+  $("#fileText").value = f.text;
+  $("#fileHint").textContent = (f.exists ? "" : "Datei gibt es noch nicht, angezeigt wird die Vorlage. Speichern legt sie an. ") + HINTS[name];
+}
+$("#fileTabs").addEventListener("click", (e) => e.target.dataset.file && openFile(e.target.dataset.file));
+$("#fileText").addEventListener("input", () => (fileDirty = true));
+$("#fileSave").onclick = async () => {
+  try { await api("/api/file?name=" + encodeURIComponent(file), $("#fileText").value); fileDirty = false; toast(`${file} gespeichert`); }
+  catch (e) { toast(e.message, true); }
+};
+const showFiles = (on) => {
+  $("#main").classList.toggle("files", on);
+  for (const id of ["#list", "#conv", "#side"]) $(id).hidden = on;
+  $("#files").hidden = !on;
+  $("#tabFiles").setAttribute("aria-pressed", on); $("#tabChats").setAttribute("aria-pressed", !on);
+  if (on) openFile(file);
+};
+$("#tabFiles").onclick = () => showFiles(true);
+$("#tabChats").onclick = () => showFiles(false);
+
+window.addEventListener("beforeunload", (e) => { if (dirty || fileDirty) e.preventDefault(); });
+refresh();
+setInterval(refresh, 3000);
+setInterval(() => ov && (renderBot(), sel && cur && renderQueueCard()), 1000);
+</script>
+</body>
+</html>

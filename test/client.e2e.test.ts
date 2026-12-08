@@ -95,6 +95,13 @@ test("Bot über CDP: planen, Snap ansehen, Chat beantworten", { skip: !chromePat
     assert.equal(await tomSent(), 2, "Antwort auf die Nachricht im offenen Chat");
     assert.equal(d.responder.calls.at(-1)!.incoming.map((m) => m.text).join(), "und jetzt?");
     assert.equal(await page.locator('[role="log"]').count(), 0, "danach Chat verlassen");
+
+    // 8) zuhören statt pollen: ruhige Liste → Timeout, geänderte Liste → wach
+    assert.equal(await sc.waitForListChange(300), false);
+    const woke = sc.waitForListChange(10_000);
+    const poke = setInterval(() => page.evaluate(() => (window as any).renderList()).catch(() => {}), 200);
+    assert.equal(await woke, true);
+    clearInterval(poke);
     await browser.close();
   } finally {
     await server.close();
