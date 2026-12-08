@@ -1,7 +1,7 @@
 /**
  * Ende-zu-Ende gegen eine nachgebaute Seite: Verbindung per CDP (wie mit
  * deinem Chrome), Bot plant, öffnet Snap + Chat, liest, tippt, sendet, .md.
- * Braucht einen lokalen Chromium (CHROME_PATH), sonst wird übersprungen.
+ * Braucht Chrome/Chromium (CHROME_PATH, sonst Standardpfade Mac/Linux), sonst wird übersprungen.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,17 +15,22 @@ import { StateStore } from "../src/conversation/state.js";
 import { SnapchatClient } from "../src/snapchat/client.js";
 import { deps } from "./helpers.js";
 
-const chromePath = process.env.CHROME_PATH ?? "/opt/pw-browsers/chromium";
+const chromePath = [
+  process.env.CHROME_PATH,
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/opt/pw-browsers/chromium",
+].find((p): p is string => !!p && existsSync(p)) ?? "";
 const fixture = pathToFileURL(resolve("test/fixtures/fake-snapchat.html")).href;
 
-test("Bot über CDP: planen, Snap ansehen, Chat beantworten", { skip: !existsSync(chromePath), timeout: 180_000 }, async () => {
+test("Bot über CDP: planen, Snap ansehen, Chat beantworten", { skip: !chromePath, timeout: 180_000 }, async () => {
   const port = 9333;
   const server = await chromium.launch({ executablePath: chromePath, args: [`--remote-debugging-port=${port}`] });
   try {
     const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
     const page = await browser.contexts()[0].newPage();
     await page.goto(fixture);
-    const sc = new SnapchatClient(page);
+    // keine 10–60-s-Pausen im Test, sonst schwankt die Laufzeit um Minuten
+    const sc = new SnapchatClient(page, { longPauseChance: 0 });
     await sc.ready(5000);
 
     const d = deps([{ messages: ["nix besonderes", "und du? 😄"], phase: 2 }, { messages: ["wie süß"], phase: 1 }]);

@@ -24,7 +24,12 @@ export async function connect(): Promise<Session> {
     );
   }
 
-  const context: BrowserContext = browser.contexts()[0] ?? (await browser.newContext());
+  // Nur der Standard-Kontext hat Profil-Cookies; newContext() wäre ein leeres Inkognito-Fenster ohne Login.
+  const context: BrowserContext | undefined = browser.contexts()[0];
+  if (!context) {
+    await browser.close();
+    throw new Error(`Chrome unter ${config.cdpUrl} hat kein Profilfenster. Starte es mit:  npm run chrome`);
+  }
   let page = context.pages().find((p) => p.url().includes("snapchat.com"));
   if (!page) {
     page = await context.newPage();

@@ -12,6 +12,12 @@ PROFILE="${SNAPER_PROFILE_DIR:-$HOME/.snaper/chrome-profile}"
 URL="${SNAPER_URL:-https://www.snapchat.com/web}"
 mkdir -p "$PROFILE"
 
+# Läuft schon? Dann nicht doppelt starten – immer dieselbe Instanz, dasselbe Profil.
+if curl -fs "http://127.0.0.1:$PORT/json/version" >/dev/null 2>&1; then
+  echo "Chrome läuft schon auf Port $PORT – wird weiterbenutzt."
+  exit 0
+fi
+
 case "$(uname -s)" in
   Darwin) CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ;;
   Linux)  CHROME="$(command -v google-chrome || command -v chromium || command -v chromium-browser)" ;;
