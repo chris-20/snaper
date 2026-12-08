@@ -31,5 +31,7 @@ fi
 
 echo "Starte Chrome (Profil: $PROFILE, Port: $PORT)…"
 "$CHROME" --remote-debugging-port="$PORT" --user-data-dir="$PROFILE" \
-  --no-first-run --no-default-browser-check "$URL" >/dev/null 2>&1 &
+  --no-first-run --no-default-browser-check \
+  --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows \
+  "$URL" >/dev/null 2>&1 &
 echo "Läuft. Jetzt in einem zweiten Terminal z. B.:  npm run chats"

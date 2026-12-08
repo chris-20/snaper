@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -41,6 +41,13 @@ export interface ChatFile {
 }
 
 export const ME = "Ich";
+
+/** Bot und Dashboard lesen dieselben Dateien: erst Kopie schreiben, dann umbenennen, sonst liest der andere eine halbe Datei. */
+export function writeAtomic(file: string, text: string): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, file);
+}
 
 export const defaultStatus = (): ChatStatus => ({ phase: 1, meetAsks: 0, declines: 0, paused: false });
 
@@ -145,14 +152,14 @@ export class ChatStore {
     const p = this.path(name);
     if (!existsSync(p)) {
       const fresh: ChatFile = { name, notes: "", status: { ...defaultStatus(), firstContact: fmtDate(new Date()) }, history: [] };
-      writeFileSync(p, renderChatFile(fresh));
+      writeAtomic(p, renderChatFile(fresh));
       return fresh;
     }
     return parseChatFile(readFileSync(p, "utf8"), name);
   }
 
   save(c: ChatFile): void {
-    writeFileSync(this.path(c.name), renderChatFile(c));
+    writeAtomic(this.path(c.name), renderChatFile(c));
   }
 
   append(name: string, messages: ChatMessage[]): void {

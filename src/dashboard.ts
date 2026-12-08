@@ -1,10 +1,10 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
 import { config } from "./config.js";
 import { maxAllowedPhase, PHASES } from "./conversation/phases.js";
 import { StateStore } from "./conversation/state.js";
-import { ChatStore, fmtDate, isMarker, ME, type ChatFile, type ChatStatus } from "./memory/chatStore.js";
+import { ChatStore, fmtDate, writeAtomic, isMarker, ME, type ChatFile, type ChatStatus } from "./memory/chatStore.js";
 import { isIgnored, loadSettings } from "./settings.js";
 
 /** Dateien, die im Dashboard bearbeitet werden dürfen (sonst nichts). */
@@ -142,7 +142,7 @@ export function createDashboard(opts: { chatsDir?: string; stateDir?: string; ro
             return json({ error: `Kein gültiges JSON: ${(e as Error).message}` }, 400);
           }
         }
-        writeFileSync(p, text);
+        writeAtomic(p, text);
       }
       const fallback = name === "persona.md" ? "persona.beispiel.md" : name.replace(/\.json$/, ".beispiel.json");
       return json({ name, files: FILES, exists: existsSync(p), text: existsSync(p) ? readFileSync(p, "utf8") : existsSync(join(root, fallback)) ? readFileSync(join(root, fallback), "utf8") : "" });

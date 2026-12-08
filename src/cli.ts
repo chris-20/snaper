@@ -5,7 +5,7 @@ import { connect } from "./browser.js";
 import { config } from "./config.js";
 import { PHASES } from "./conversation/phases.js";
 import { StateStore } from "./conversation/state.js";
-import { splitIntoBursts } from "./human/timing.js";
+import { sleep, splitIntoBursts } from "./human/timing.js";
 import { inspect } from "./inspect.js";
 import { ME } from "./memory/chatStore.js";
 import { simulate } from "./sim.js";
@@ -84,12 +84,27 @@ async function main() {
       break;
     }
     case "watch":
-      await withSnapchat(async (sc) => {
-        const bot = new SnapBot(sc, app.store, state, app.engine, app.hooks, app.settings);
-        if (args[0]) await bot.handle(args[0]);
-        else await bot.watch();
-      });
-      break;
+      if (args[0]) {
+        await withSnapchat((sc) => new SnapBot(sc, app.store, state, app.engine, app.hooks, app.settings).handle(args[0]));
+        break;
+      }
+      // Läuft tagelang: Chrome-Absturz, Mac-Ruhezustand, hängende Seite → kurz warten, neu verbinden, Seite neu laden.
+      for (let round = 0; ; round++) {
+        try {
+          const { page, close } = await connect();
+          try {
+            if (round) await page.reload({ waitUntil: "domcontentloaded" });
+            const sc = new SnapchatClient(page);
+            await sc.ready(60_000);
+            await new SnapBot(sc, app.store, state, app.engine, app.hooks, app.settings).watch();
+          } finally {
+            await close().catch(() => {});
+          }
+        } catch (e) {
+          console.error(`❌ ${(e as Error).message} → neuer Verbindungsversuch in 1 Min.`);
+          await sleep(60_000);
+        }
+      }
     case "sim":
       await simulate(args[0] ?? "Testperson");
       break;

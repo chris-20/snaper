@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
+import { writeAtomic } from "../memory/chatStore.js";
 
 /** Lebenszeichen des Bots: was er gerade macht und wann er sich spätestens wieder meldet. */
 export interface Heartbeat {
@@ -40,7 +41,7 @@ export class StateStore {
     const d = this.data;
     fn(d);
     mkdirSync(dirname(this.file), { recursive: true });
-    writeFileSync(this.file, JSON.stringify(d, null, 2));
+    writeAtomic(this.file, JSON.stringify(d, null, 2));
   }
 
   isQueued(chat: string) {
@@ -105,7 +106,7 @@ export class StateStore {
   changed(ms: number): Promise<boolean> {
     if (!existsSync(this.file)) return new Promise((r) => setTimeout(() => r(false), ms));
     return new Promise((done) => {
-      const w = watch(this.file, () => finish(true));
+      const w = watch(this.file, () => finish(true)).on("error", () => finish(true)); // ohne Listener beendet ein Watch-Fehler den Prozess
       const timer = setTimeout(() => finish(false), ms);
       const finish = (v: boolean) => (w.close(), clearTimeout(timer), done(v));
     });

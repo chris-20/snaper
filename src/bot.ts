@@ -146,22 +146,26 @@ export class SnapBot {
   async watch(): Promise<never> {
     log(`👀 Watch-Modus (${this.settings.responder}${this.settings.dryRun ? ", dry-run" : ""}) – Strg+C beendet`);
     for (const q of this.state.queued()) log(`   geplant: ${q.chat} um ${t(new Date(q.dueAt))}`);
-    for (;;) {
+    for (let fails = 0; ; ) {
+      // Ohne Fehler: aufwachen bei Änderung der Chatliste, beim nächsten fälligen Chat oder spätestens nach dem Sicherheitsnetz.
+      let wait = 60_000;
       try {
         Object.assign(this.settings, loadSettings()); // Änderungen aus dem Dashboard ohne Neustart
         this.state.beat("prüft Chats", 10 * 60_000);
         await this.scan();
         await this.processDue();
+        fails = 0;
+        const nextDue = Math.min(...this.state.queued().map((q) => new Date(q.dueAt).getTime()));
+        const fallback = between(Math.random, this.settings.pollMinSec, this.settings.pollMaxSec) * 1000;
+        wait = Math.max(1000, Math.min(fallback, nextDue - Date.now()));
+        this.state.beat("wartet auf neue Nachrichten", wait);
       } catch (e) {
         log(`⚠️ ${(e as Error).message}`);
+        // Chrome weg oder Seite hängt dauerhaft: raus, der Aufrufer verbindet neu und lädt die Seite.
+        if (this.sc.page.isClosed() || !this.sc.page.context().browser()?.isConnected() || ++fails >= 3) throw e;
       }
-      // Aufwachen bei Änderung der Chatliste, beim nächsten fälligen Chat oder spätestens nach dem Sicherheitsnetz.
-      const nextDue = Math.min(...this.state.queued().map((q) => new Date(q.dueAt).getTime()));
-      const fallback = between(Math.random, this.settings.pollMinSec, this.settings.pollMaxSec) * 1000;
-      const wait = Math.max(1000, Math.min(fallback, nextDue - Date.now()));
-      this.state.beat("wartet auf neue Nachrichten", wait);
       // … oder wenn du im Dashboard die Antwortzeit änderst (state.json).
-      await Promise.race([this.sc.waitForListChange(wait).catch(() => sleep(wait)), this.state.changed(wait)]);
+      await Promise.race([this.sc.waitForListChange(wait).catch(() => sleep(wait)), this.state.changed(wait).catch(() => false)]);
     }
   }
 }
