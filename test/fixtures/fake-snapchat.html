@@ -56,6 +56,8 @@ function openChat(name) {
     }
   };
   draw();
+  // Test: Gegenüber schreibt, während der Chat offen ist
+  window.receive = (text) => { c.msgs.push([name, text]); draw(); };
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();

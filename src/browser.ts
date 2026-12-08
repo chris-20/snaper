@@ -15,7 +15,8 @@ export interface Session {
 export async function connect(): Promise<Session> {
   let browser: Browser;
   try {
-    browser = await chromium.connectOverCDP(config.cdpUrl);
+    // noDefaults: kein erzwungenes Farbschema, keine Fokus-Emulation – sonst flackert dein Chrome bei jedem Verbinden hell/dunkel.
+    browser = await chromium.connectOverCDP(config.cdpUrl, { noDefaults: true });
   } catch {
     throw new Error(
       `Kein Chrome unter ${config.cdpUrl} erreichbar.\n` +
@@ -35,8 +36,6 @@ export async function connect(): Promise<Session> {
     page = await context.newPage();
     await page.goto(config.snapchatUrl, { waitUntil: "domcontentloaded" });
   }
-  // Playwright erzwingt beim Verbinden helles Farbschema → im Dark Mode flackert die Seite hell/dunkel.
-  await page.emulateMedia({ colorScheme: null });
   // Nur nach vorne holen, wenn der Tab gar nicht sichtbar ist – sonst springt Chrome bei jedem Befehl vor andere Fenster.
   if (await page.evaluate(() => document.hidden)) await page.bringToFront();
 

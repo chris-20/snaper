@@ -32,6 +32,9 @@ export const defaultSettings = {
   lateChance: 0.18,
   /** Wie lange ein Chat als „live“ gilt (beide schreiben schnell hin und her), Minuten. */
   liveWindowMin: 6,
+  /** Live hin und her: so lange (Sekunden) nach dem Senden im Chat bleiben und auf Antwort warten, dann raus. */
+  liveStayMinSec: 40,
+  liveStayMaxSec: 150,
 
   /** Wahrscheinlichkeit, mehrere Nachrichten zu einer zusammenzufassen (KI schreibt gern 2). */
   mergeChance: 0.55,

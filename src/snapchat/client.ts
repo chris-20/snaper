@@ -69,9 +69,8 @@ export class SnapchatClient {
   /** Öffnet den Chat (Textansicht). */
   async openChat(name: string): Promise<void> {
     const item = await this.chatItem(name);
-    // Schon offen (URL = /web/<Chat-ID>)? Ein Klick würde ihn schließen, die Kamera blitzt auf → nicht klicken.
-    const id = await item.evaluate((el) => el.querySelector('[aria-labelledby^="title-"]')?.getAttribute("aria-labelledby")?.split(" ")[0].slice(6));
-    if (id && this.page.url().includes(id) && (await find(this.page, "messageInput"))) return;
+    // Schon offen? Ein Klick würde ihn schließen, die Kamera blitzt auf → nicht klicken.
+    if (await this.isOpen(item)) return;
     await humanClick(this.page, item, Math.random, this.mood);
     await findOrThrow(this.page, "messageInput").catch(async () => {
       await sleep(1500);
@@ -81,6 +80,20 @@ export class SnapchatClient {
       await sleep(1000);
       await findOrThrow(this.page, "messageInput");
     });
+  }
+
+  /** Verlässt den Chat wie ein Mensch: kurz verweilen, dann auf den Eintrag klicken (schließt ihn in Snapchat Web). */
+  async closeChat(name: string): Promise<void> {
+    const item = await this.chatItem(name);
+    if (!(await this.isOpen(item))) return;
+    await sleep(between(Math.random, 1500, 5000) * this.mood);
+    await humanClick(this.page, item, Math.random, this.mood);
+  }
+
+  /** Offen = Chat-ID des Eintrags (aria-labelledby="title-<ID>") steht in der URL und das Eingabefeld ist da. */
+  private async isOpen(item: Locator): Promise<boolean> {
+    const id = await item.evaluate((el) => el.querySelector('[aria-labelledby^="title-"]')?.getAttribute("aria-labelledby")?.split(" ")[0].slice(6));
+    return !!id && this.page.url().includes(id) && !!(await find(this.page, "messageInput"));
   }
 
   /**

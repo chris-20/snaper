@@ -33,7 +33,15 @@ test("Bot über CDP: planen, Snap ansehen, Chat beantworten", { skip: !chromePat
     const sc = new SnapchatClient(page, { longPauseChance: 0 });
     await sc.ready(5000);
 
-    const d = deps([{ messages: ["nix besonderes", "und du? 😄"], phase: 2 }, { messages: ["wie süß"], phase: 1 }]);
+    const d = deps(
+      [
+        { messages: ["nix besonderes", "und du? 😄"], phase: 2 },
+        { messages: ["wie süß"], phase: 1 },
+        { messages: ["haha ok"], phase: 1 },
+        { messages: ["bis später"], phase: 1 },
+      ],
+      { liveStayMinSec: 6, liveStayMaxSec: 8 },
+    );
     const engine = new ConversationEngine(d);
     const state = new StateStore(join(d.dir, "state.json"));
     const bot = new SnapBot(sc, d.store, state, engine, d.hooks, d.settings);
@@ -65,9 +73,28 @@ test("Bot über CDP: planen, Snap ansehen, Chat beantworten", { skip: !chromePat
     await bot.handle("Max");
     assert.equal(d.responder.calls.length, 2);
 
-    // 5) schon offener Chat wird nicht weggeklickt (sonst flackert Snapchat: zu → Kamera → auf)
+    // 5) nach jedem handle ist der Chat wieder zu (Mensch geht raus)
+    assert.equal(await page.locator('[role="log"]').count(), 0, "Chat nach handle geschlossen");
+    const closes = await page.evaluate(() => (window as any).closes);
+    assert.equal(closes, 3, "Max, Lisa, Max je einmal verlassen");
+
+    // 6) schon offener Chat wird nicht weggeklickt (sonst flackert Snapchat: zu → Kamera → auf)
     await sc.openChat("Max");
-    assert.equal(await page.evaluate(() => (window as any).closes), 0);
+    await sc.openChat("Max");
+    assert.equal(await page.evaluate(() => (window as any).closes), closes);
+    await sc.closeChat("Max");
+
+    // 7) live hin und her: nach dem Senden im Chat bleiben, neue Nachricht direkt beantworten, dann raus
+    state.markSent("Tom");
+    const tomSent = () => page.evaluate(() => (window as any).sent.filter((s: string[]) => s[0] === "Tom").length);
+    const running = bot.handle("Tom");
+    while ((await tomSent()) < 1) await new Promise((r) => setTimeout(r, 200));
+    assert.equal(await page.locator('[role="log"]').count(), 1, "bleibt nach dem Senden im Chat");
+    await page.evaluate(() => (window as any).receive("und jetzt?"));
+    await running;
+    assert.equal(await tomSent(), 2, "Antwort auf die Nachricht im offenen Chat");
+    assert.equal(d.responder.calls.at(-1)!.incoming.map((m) => m.text).join(), "und jetzt?");
+    assert.equal(await page.locator('[role="log"]').count(), 0, "danach Chat verlassen");
     await browser.close();
   } finally {
     await server.close();

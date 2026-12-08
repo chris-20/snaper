@@ -13,6 +13,8 @@
   "busy": [{ "days": [1, 2, 3, 4, 5], "from": "09:00", "until": "12:00" }],
   "lateChance": 0.18,
   "liveWindowMin": 6,
+  "liveStayMinSec": 40,
+  "liveStayMaxSec": 150,
   "mergeChance": 0.55,
 
   "pollMinSec": 25,

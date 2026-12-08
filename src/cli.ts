@@ -64,6 +64,7 @@ async function main() {
       await withSnapchat(async (sc) => {
         await sc.openChat(name);
         for (const m of await sc.readMessages()) console.log(`${m.from === ME ? "→" : "←"} ${m.from}: ${m.text}`);
+        await sc.closeChat(name);
       });
       break;
     }
@@ -77,6 +78,7 @@ async function main() {
         app.store.append(name, splitIntoBursts(text).map((t) => ({ from: ME, text: t })));
         state.markSent(name);
         console.log(`✅ an ${name} gesendet`);
+        await sc.closeChat(name);
       });
       break;
     }

@@ -68,9 +68,34 @@ export class SnapBot {
     }
 
     await this.sc.openChat(name);
+    try {
+      // Live = Gegenüber hat kurz nach unserer letzten Nachricht geantwortet (wie in planReply).
+      const last = this.state.lastOut(name);
+      const live = !!last && Date.now() - last.getTime() < this.settings.liveWindowMin * 60_000;
+      let sent = await this.answer(name, fresh);
+      // Beim schnellen Hin und Her bleibt man im Chat; kommt eine Weile nichts, geht man raus.
+      while (live && sent && (await this.waitInChat(name))) sent = await this.answer(name, []);
+    } finally {
+      // Wie ein Mensch: nach dem Lesen/Schreiben raus aus dem Chat, statt stundenlang drin zu „sitzen“.
+      await this.sc.closeChat(name).catch((e) => log(`⚠️ Chat ${name} nicht geschlossen: ${(e as Error).message}`));
+    }
+  }
+
+  /** Bleibt im offenen Chat, bis eine neue Nachricht kommt (true) oder die Geduld vorbei ist (false). */
+  private async waitInChat(name: string): Promise<boolean> {
+    const until = Date.now() + between(Math.random, this.settings.liveStayMinSec, this.settings.liveStayMaxSec) * 1000 * this.sc.mood;
+    while (Date.now() < until) {
+      await sleep(between(Math.random, 2000, 5000));
+      if (newMessages(this.store.load(name).history, await this.sc.readMessages()).length) return true;
+    }
+    return false;
+  }
+
+  /** Liest den offenen Chat und antwortet auf Neues. true = es wurde gesendet. */
+  private async answer(name: string, fresh: ChatMessage[]): Promise<boolean> {
     const visible = await this.sc.readMessages();
     fresh.unshift(...newMessages(this.store.load(name).history, visible));
-    if (!fresh.length) return;
+    if (!fresh.length) return false;
 
     await sleep(readingDelay(fresh.map((m) => m.text).join(" "), Math.random, this.sc.mood));
 
@@ -91,6 +116,7 @@ export class SnapBot {
     if (out.status === "sent" && !this.settings.dryRun) this.state.markSent(name);
     const label = { sent: this.settings.dryRun ? "🧪 dry-run, nicht gesendet" : "✅ gesendet", wait: "⏸ keine Antwort nötig", handoff: "🙋 an dich übergeben", paused: "⏸ pausiert", "nothing-new": "·", error: "⚠️" }[out.status];
     log(`${label} ${name}${out.messages.length ? ": " + out.messages.join(" | ") : ""}${out.reason ? ` (${out.reason})` : ""}`);
+    return out.status === "sent" && !this.settings.dryRun;
   }
 
   async watch(): Promise<never> {
