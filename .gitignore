@@ -6,6 +6,7 @@ selectors.json
 chats/*
 !chats/_vorlage.md
 persona.md
+lernen.md
 state/
 hooks.json
 einstellungen.json

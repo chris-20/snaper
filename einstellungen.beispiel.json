@@ -3,8 +3,8 @@
   "model": "",
   "dryRun": false,
 
-  "minInboundForHint": 20,
-  "minDaysForHint": 2,
+  "minInboundForHint": 50,
+  "minDaysForHint": 5,
   "cooldownDaysAfterDecline": 10,
   "maxDeclines": 2,
 
@@ -15,7 +15,7 @@
   "liveWindowMin": 6,
   "liveStayMinSec": 40,
   "liveStayMaxSec": 150,
-  "mergeChance": 0.55,
+  "mergeChance": 0,
   "ignoreChats": ["Team Snapchat", "My AI"],
 
   "pollMinSec": 240,

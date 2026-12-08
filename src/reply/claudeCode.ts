@@ -3,17 +3,19 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Decision } from "../conversation/phases.js";
-import { decisionSchema, systemPrompt, userPrompt } from "./prompt.js";
+import { decisionSchema, incomingImages, systemPrompt, userPrompt } from "./prompt.js";
 import type { ReplyContext, Responder } from "./responder.js";
 
 interface Raw {
+  lage: string;
   action: Decision["action"];
   messages: string[];
   phase: number;
   proposed_meetup: boolean;
   meetup_response: Decision["meetupResponse"];
   meetup: string;
-  notes_add: string[];
+  notes: string;
+  lernen: string;
   handoff_reason: string;
 }
 
@@ -45,7 +47,22 @@ export class ClaudeCodeResponder implements Responder {
     ];
     if (this.opts.model) args.push("--model", this.opts.model);
 
-    const out = await run(this.opts.bin ?? process.env.SNAPER_CLAUDE_BIN ?? "claude", args, userPrompt(ctx), this.cwd, this.opts.timeoutMs ?? 180_000);
+    // Mit Bildern: stream-json, damit die Bilder als echte Bild-Eingabe ankommen (keine Tools, keine Dateien).
+    const images = incomingImages(ctx);
+    let stdin = userPrompt(ctx);
+    if (images.length) {
+      args[args.indexOf("json")] = "stream-json";
+      args.push("--input-format", "stream-json", "--verbose");
+      const content = [
+        { type: "text", text: stdin },
+        ...images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } })),
+      ];
+      stdin = JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n";
+    }
+
+    const raw = await run(this.opts.bin ?? process.env.SNAPER_CLAUDE_BIN ?? "claude", args, stdin, this.cwd, this.opts.timeoutMs ?? 180_000);
+    // stream-json: eine Zeile pro Ereignis, das Ergebnis steht in der letzten „result“-Zeile.
+    const out = images.length ? (raw.trim().split("\n").reverse().find((l) => l.includes('"type":"result"')) ?? raw) : raw;
     let res: { is_error?: boolean; result?: string; structured_output?: Raw; total_cost_usd?: number };
     try {
       res = JSON.parse(out);
@@ -57,13 +74,15 @@ export class ClaudeCodeResponder implements Responder {
 
     const r = res.structured_output;
     return {
+      lage: r.lage || undefined,
       action: r.action,
       messages: r.messages ?? [],
       phase: r.phase,
       proposedMeetup: r.proposed_meetup,
       meetupResponse: r.meetup_response,
       meetup: cleanMeetup(r.meetup),
-      notesAdd: r.notes_add ?? [],
+      notes: r.notes?.trim() || undefined,
+      lernen: r.lernen?.trim() || undefined,
       handoffReason: r.handoff_reason || undefined,
     };
   }

@@ -1,3 +1,4 @@
+import type { MediaBlob, MediaResult } from "../media/media.js";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -20,6 +21,14 @@ export interface ChatMessage {
   from: string;
   text: string;
   at?: Date;
+  /** Nur im Arbeitsspeicher, nie in der .md: Inhalt einer Nachricht ohne Text (Bild, Video, Sprache, Snap). */
+  media?: {
+    kind: MediaBlob["kind"];
+    /** Adresse, unter der die Seite das Medium geladen hat (blob:/https:). */
+    src?: string;
+    blob?: MediaBlob;
+    result?: MediaResult;
+  };
 }
 
 export interface ChatStatus {
@@ -31,6 +40,7 @@ export interface ChatStatus {
   paused: boolean;
   pauseReason?: string;
   meetup?: string; // vereinbartes Treffen, Freitext
+  followedUp?: string; // wann zuletzt nachgehakt wurde (YYYY-MM-DD HH:MM), einmal pro Funkstille
 }
 
 export interface ChatFile {
@@ -65,7 +75,7 @@ export function slugify(name: string): string {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const fmtDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const fmt = (d: Date) => `${fmtDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const fmt = (d: Date) => `${fmtDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 const encode = (t: string) => t.replace(/\r?\n/g, " ⏎ ");
 const decode = (t: string) => t.replace(/ ⏎ /g, "\n");
@@ -87,6 +97,7 @@ const STATUS_KEYS: Record<string, keyof ChatStatus> = {
   Pausiert: "paused",
   Pausegrund: "pauseReason",
   Treffen: "meetup",
+  Nachgehakt: "followedUp",
 };
 
 export function parseStatus(text: string | undefined): ChatStatus {
@@ -115,6 +126,7 @@ export function renderStatus(st: ChatStatus): string {
     `- Pausiert: ${st.paused ? "ja" : "nein"}`,
     `- Pausegrund: ${v(st.pauseReason)}`,
     `- Treffen: ${v(st.meetup)}`,
+    `- Nachgehakt: ${v(st.followedUp)}`,
   ].join("\n");
 }
 
@@ -176,30 +188,37 @@ export class ChatStore {
     return c.status;
   }
 
-  /** Ergänzt Notizen (z. B. neue Fakten über die Person), ohne Doppelte. */
-  addNotes(name: string, facts: string[]): void {
+  /** Ersetzt die Notizen. `#`/`##`-Überschriften werden zu `###`, sonst zerbrechen sie die Abschnitte der Datei. */
+  setNotes(name: string, notes: string): void {
     const c = this.load(name);
-    const fresh = [...new Set(facts.map((f) => f.trim()))].filter((f) => f && !c.notes.includes(f));
-    if (!fresh.length) return;
-    c.notes = [c.notes, ...fresh.map((f) => `- ${f}`)].filter(Boolean).join("\n");
+    c.notes = notes.replace(/^#{1,2}(?=\s)/gm, "###").trim();
     this.save(c);
   }
 }
 
-/** Ereignisse ohne Text (z. B. „[Snap]“) – stehen im Verlauf, aber nicht auf der Seite. */
-export const isMarker = (m: ChatMessage) => /^\[.*\]$/.test(m.text);
 export const SNAP_MARKER = "[hat dir einen Snap geschickt]";
+/** Ereignisse, die im Verlauf stehen, aber nicht als Text auf der Seite („[Sprachnachricht]“ dagegen schon). */
+export const isMarker = (m: ChatMessage) => m.text === SNAP_MARKER;
 
 /**
  * Welche sichtbaren Nachrichten sind neu gegenüber dem gespeicherten Verlauf?
  * Längste Überlappung „Ende des Verlaufs == Anfang des Sichtbaren“, Rest ist neu.
  */
 export function newMessages(knownAll: ChatMessage[], visible: ChatMessage[]): ChatMessage[] {
-  const known = knownAll.filter((m) => !isMarker(m));
+  // Platzhalter („[Sprachnachricht]“, „[Bild]“, Snap-Marker) zählen beim Abgleich nicht: ältere Verläufe kennen sie
+  // nicht, sonst passt nichts zusammen und der ganze Chat gälte als neu. Abgeglichen wird nur Text.
+  const isText = (m: ChatMessage) => !/^\[[^\]]+\]$/.test(m.text);
+  const known = knownAll.filter(isText);
+  const vis = visible.map((m, i) => ({ m, i })).filter(({ m }) => isText(m));
   const same = (a: ChatMessage, b: ChatMessage) => a.from === b.from && a.text === b.text;
-  for (let k = Math.min(known.length, visible.length); k > 0; k--) {
+  for (let k = Math.min(known.length, vis.length); k > 0; k--) {
     const tail = known.slice(known.length - k);
-    if (tail.every((m, i) => same(m, visible[i]))) return visible.slice(k);
+    if (tail.every((m, j) => same(m, vis[j].m))) return visible.slice(vis[k - 1].i + 1);
+  }
+  // Kein Text zum Abgleichen (z. B. nur Sprachnachrichten): mit Platzhaltern vergleichen.
+  const all = knownAll.filter((m) => !isMarker(m));
+  for (let k = Math.min(all.length, visible.length); k > 0; k--) {
+    if (all.slice(all.length - k).every((m, j) => same(m, visible[j]))) return visible.slice(k);
   }
   return visible;
 }

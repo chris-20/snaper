@@ -37,7 +37,7 @@ test("ruft claude -p sparsam auf und liest structured_output", async () => {
 let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
   require("fs").writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify({argv:process.argv.slice(2), stdin:s}));
   console.log(JSON.stringify({is_error:false,result:"",total_cost_usd:0.01,structured_output:{
-    action:"reply",messages:["gassi mit bruno?"],phase:2,proposed_meetup:false,meetup_response:"none",meetup:"",notes_add:[],handoff_reason:""}}));
+    lage:"entspannt",action:"reply",messages:["gassi mit bruno?"],phase:2,proposed_meetup:false,meetup_response:"none",meetup:"",notes:"",handoff_reason:""}}));
 });`,
   );
   chmodSync(fake, 0o755);
@@ -45,6 +45,8 @@ let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
   const d = await new ClaudeCodeResponder({ bin: fake, model: "sonnet" }).decide(ctx);
   assert.deepEqual(d.messages, ["gassi mit bruno?"]);
   assert.equal(d.meetup, undefined);
+  assert.equal(d.lage, "entspannt");
+  assert.equal(d.notes, undefined, "leere Notizen = unverändert");
 
   const { argv, stdin } = JSON.parse(readFileSync(argsFile, "utf8"));
   for (const flag of ["-p", "--json-schema", "--system-prompt", "--strict-mcp-config", "--no-session-persistence"]) assert.ok(argv.includes(flag), flag);

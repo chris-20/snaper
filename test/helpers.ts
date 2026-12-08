@@ -16,7 +16,6 @@ export const decision = (d: Partial<Decision> = {}): Decision => ({
   phase: 1,
   proposedMeetup: false,
   meetupResponse: "none",
-  notesAdd: [],
   ...d,
 });
 
@@ -35,5 +34,5 @@ export function deps(answers: Partial<Decision>[], settings: Partial<Settings> =
   const store = new ChatStore(join(dir, "chats"));
   const hooks = registerBuiltinHooks(new HookBus(), join(dir, "events.log"));
   const responder = new ScriptedResponder(answers);
-  return { dir, store, hooks, responder, settings: { ...defaultSettings, ...settings } };
+  return { dir, store, hooks, responder, settings: { ...defaultSettings, ...settings }, lessonsFile: join(dir, "lernen.md") };
 }

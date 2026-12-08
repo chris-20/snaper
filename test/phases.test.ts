@@ -12,15 +12,16 @@ const chat = (history: ChatMessage[], status = {}): ChatFile => ({ name: "Lena",
 
 test("Kein Treffen am Anfang, egal was die KI will", () => {
   assert.equal(maxAllowedPhase(chat(msgs(5, 1)), S, now), 3);
-  assert.equal(maxAllowedPhase(chat(msgs(40, 1)), S, now), 3, "viele Nachrichten, aber nur ein Tag");
-  assert.equal(maxAllowedPhase(chat(msgs(40, 3), { phase: 3 }), S, now), 4, "erst andeuten");
-  assert.equal(maxAllowedPhase(chat(msgs(40, 3), { phase: 4 }), S, now), 6, "nach Andeuten darf vorgeschlagen werden");
+  assert.equal(maxAllowedPhase(chat(msgs(60, 1)), S, now), 3, "viele Nachrichten, aber nur ein Tag");
+  assert.equal(maxAllowedPhase(chat(msgs(40, 6), { phase: 3 }), S, now), 3, "flüchtig bekannt: 40 Nachrichten reichen noch nicht");
+  assert.equal(maxAllowedPhase(chat(msgs(60, 6), { phase: 3 }), S, now), 4, "erst andeuten");
+  assert.equal(maxAllowedPhase(chat(msgs(60, 6), { phase: 4 }), S, now), 6, "nach Andeuten darf vorgeschlagen werden");
 });
 
 test("Absage wird respektiert: Pause, danach nie wieder", () => {
-  assert.equal(maxAllowedPhase(chat(msgs(40, 3), { phase: 4, declines: 1, lastDecline: "2026-12-05" }), S, now), 3);
-  assert.equal(maxAllowedPhase(chat(msgs(40, 3), { phase: 4, declines: 1, lastDecline: "2026-11-20" }), S, now), 6);
-  assert.equal(maxAllowedPhase(chat(msgs(40, 3), { phase: 4, declines: 2, lastDecline: "2026-01-01" }), S, now), 3);
+  assert.equal(maxAllowedPhase(chat(msgs(60, 6), { phase: 4, declines: 1, lastDecline: "2026-12-05" }), S, now), 3);
+  assert.equal(maxAllowedPhase(chat(msgs(60, 6), { phase: 4, declines: 1, lastDecline: "2026-11-20" }), S, now), 6);
+  assert.equal(maxAllowedPhase(chat(msgs(60, 6), { phase: 4, declines: 2, lastDecline: "2026-01-01" }), S, now), 3);
 });
 
 test("Phase steigt höchstens um 1 und nie über das Erlaubte", () => {

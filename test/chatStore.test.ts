@@ -43,12 +43,12 @@ test("Status-Abschnitt: lesen, ändern, Verlauf bleibt erhalten", () => {
   const store = new ChatStore(mkdtempSync(join(tmpdir(), "snaper-")));
   store.append("Lena", [m("Lena", "hi")]);
   store.updateStatus("Lena", { phase: 3, paused: true, pauseReason: "Treffen bestätigen: Sa 15 Uhr" });
-  store.addNotes("Lena", ["mag Hunde", "mag Hunde"]);
+  store.setNotes("Lena", "## Person\n- mag Hunde");
   const c = store.load("Lena");
   assert.equal(c.status.phase, 3);
   assert.equal(c.status.paused, true);
   assert.equal(c.status.pauseReason, "Treffen bestätigen: Sa 15 Uhr");
-  assert.equal(c.notes.match(/mag Hunde/g)?.length, 1);
+  assert.equal(c.notes, "### Person\n- mag Hunde", "## würde den Status-Abschnitt zerbrechen");
   assert.equal(c.history.length, 1);
 });
 
@@ -56,4 +56,20 @@ test("Marker wie [Snap] stören die Erkennung neuer Nachrichten nicht", async ()
   const { SNAP_MARKER } = await import("../src/memory/chatStore.js");
   const known = [m("Lena", "a"), m("Ich", "b"), m("Lena", SNAP_MARKER)];
   assert.deepEqual(newMessages(known, [m("Lena", "a"), m("Ich", "b"), m("Lena", "c")]), [m("Lena", "c")]);
+});
+
+test("newMessages: ältere Sprachnachrichten/Bilder fehlen im Verlauf → trotzdem nur das Neue (echter Fall 08.12.)", () => {
+  const known = [m("CHRISTOPH", "Hi"), m("Ich", "hey"), m("Ich", "machst du da"), m("CHRISTOPH", "Im Bett chillen"), m("Ich", "was zockst du da?")];
+  const visible = [
+    m("CHRISTOPH", "Hi"), m("Ich", "hey"), m("CHRISTOPH", "[Sprachnachricht]"), m("CHRISTOPH", "[Bild]"),
+    m("Ich", "machst du da"), m("CHRISTOPH", "Im Bett chillen"), m("Ich", "was zockst du da?"),
+    m("CHRISTOPH", "[Sprachnachricht]"), m("CHRISTOPH", "errate es"),
+  ];
+  assert.deepEqual(newMessages(known, visible), [m("CHRISTOPH", "[Sprachnachricht]"), m("CHRISTOPH", "errate es")]);
+});
+
+test("newMessages: Chat nur aus Sprachnachrichten", () => {
+  const known = [m("Lena", "[Sprachnachricht]")];
+  assert.deepEqual(newMessages(known, [m("Lena", "[Sprachnachricht]"), m("Lena", "[Sprachnachricht]")]), [m("Lena", "[Sprachnachricht]")]);
+  assert.deepEqual(newMessages(known, [m("Lena", "[Sprachnachricht]")]), []);
 });

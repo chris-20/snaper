@@ -8,7 +8,7 @@ import { ChatStore, fmtDate, writeAtomic, isMarker, ME, type ChatFile, type Chat
 import { isIgnored, loadSettings } from "./settings.js";
 
 /** Dateien, die im Dashboard bearbeitet werden dürfen (sonst nichts). */
-const FILES = ["persona.md", "playbook/gespraech.md", "einstellungen.json", "hooks.json"];
+const FILES = ["persona.md", "playbook/gespraech.md", "lernen.md", "einstellungen.json", "hooks.json"];
 
 const tail = (file: string, n: number) => (existsSync(file) ? readFileSync(file, "utf8").trimEnd().split("\n").slice(-n) : []);
 

@@ -1,5 +1,6 @@
 import type { HookBus } from "../hooks/bus.js";
-import { ME, type ChatMessage, type ChatStore } from "../memory/chatStore.js";
+import { fmt, ME, type ChatMessage, type ChatStore } from "../memory/chatStore.js";
+import { addLesson } from "../memory/lessons.js";
 import type { Responder } from "../reply/responder.js";
 import type { Settings } from "../settings.js";
 import { maxAllowedPhase, nextStatus, PHASES, violates, type Decision } from "./phases.js";
@@ -10,6 +11,8 @@ export interface EngineDeps {
   hooks: HookBus;
   settings: Settings;
   now?: () => Date;
+  /** Datei für übergeordnete Lehren; ohne = nicht speichern. */
+  lessonsFile?: string;
 }
 
 export interface Outcome {
@@ -35,20 +38,20 @@ export class ConversationEngine {
     name: string,
     fresh: ChatMessage[],
     send: (messages: string[]) => Promise<void>,
-    opts: { record?: boolean } = {},
+    opts: { record?: boolean; followUpHours?: number } = {},
   ): Promise<Outcome> {
-    if (!fresh.length) return { status: "nothing-new", messages: [] };
+    if (!fresh.length && !opts.followUpHours) return { status: "nothing-new", messages: [] };
     // Bei Fehler (Claude-Timeout, Senden schlägt fehl) Datei zurücksetzen, sonst gilt die Nachricht beim nächsten Versuch als schon bekannt.
     const before = this.d.store.load(name);
     try {
-      return await this.process(name, fresh, send, opts.record ?? true);
+      return await this.process(name, fresh, send, opts.record ?? true, opts.followUpHours);
     } catch (e) {
       this.d.store.save(before);
       throw e;
     }
   }
 
-  private async process(name: string, fresh: ChatMessage[], send: (messages: string[]) => Promise<void>, record: boolean): Promise<Outcome> {
+  private async process(name: string, fresh: ChatMessage[], send: (messages: string[]) => Promise<void>, record: boolean, followUpHours?: number): Promise<Outcome> {
     const { store, hooks, settings } = this.d;
 
     const now = this.now();
@@ -59,14 +62,18 @@ export class ConversationEngine {
     if (chat.status.paused) return { status: "paused", messages: [], reason: chat.status.pauseReason };
 
     const incoming = fresh.filter((m) => m.from !== ME);
-    if (!incoming.length || fresh[fresh.length - 1].from === ME) return { status: "nothing-new", messages: [] };
+    if (followUpHours) {
+      // Nachhaken nur, solange wirklich wir zuletzt geschrieben haben; einmal pro Funkstille, egal wie Claude entscheidet.
+      if (chat.history.at(-1)?.from !== ME) return { status: "nothing-new", messages: [] };
+      store.updateStatus(name, { followedUp: fmt(now) });
+    } else if (!incoming.length || fresh[fresh.length - 1].from === ME) return { status: "nothing-new", messages: [] };
 
     // ---- Entscheidung holen, Regeln prüfen (1 Korrekturversuch) ----
     const max = maxAllowedPhase(chat, settings, now);
-    let decision = await this.d.responder.decide({ chat, incoming, maxPhase: max, now });
+    let decision = await this.d.responder.decide({ chat, incoming, maxPhase: max, now, followUpHours });
     let problem = violates(decision, max);
     if (problem) {
-      decision = await this.d.responder.decide({ chat, incoming, maxPhase: max, now, correction: problem });
+      decision = await this.d.responder.decide({ chat, incoming, maxPhase: max, now, followUpHours, correction: problem });
       problem = violates(decision, max);
       if (problem) decision = { ...decision, action: "wait", messages: [], proposedMeetup: false, phase: chat.status.phase };
     }
@@ -80,7 +87,8 @@ export class ConversationEngine {
     const before = chat.status.phase;
     const status = nextStatus(chat.status, decision, max, now);
     store.updateStatus(name, status);
-    if (decision.notesAdd.length) store.addNotes(name, decision.notesAdd);
+    if (decision.notes) store.setNotes(name, decision.notes);
+    if (decision.lernen && this.d.lessonsFile) addLesson(this.d.lessonsFile, name.replace(/ \(\d+\)$/, ""), decision.lernen, now);
     if (status.phase !== before) await hooks.emit("phase:changed", name, { from: before, to: status.phase, label: PHASES[status.phase] });
 
     const dHook = await hooks.emit("decision", name, { decision, messages: decision.messages });

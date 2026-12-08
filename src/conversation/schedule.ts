@@ -71,9 +71,13 @@ export function planReply(inp: DelayInput, s: Settings, rng: Rng = Math.random):
   let delay: number;
   let why: string;
 
-  if (theirGap !== undefined && theirGap < s.liveWindowMin * MIN) {
-    delay = Math.min(skewed(rng, 50_000, 0.7), 6 * MIN);
+  if (theirGap !== undefined && theirGap < s.liveWindowMin * MIN && rng() >= s.liveBreakChance) {
+    // Reale Antwortzeiten: Häufung um ~1 Min., langer Schwanz (Studien zu SMS/IM).
+    delay = Math.min(skewed(rng, 90_000, 0.9), 12 * MIN);
     why = "live";
+  } else if (theirGap !== undefined && theirGap < s.liveWindowMin * MIN) {
+    delay = Math.min(skewed(rng, 12 * MIN, 0.7), 60 * MIN);
+    why = "live+kurz weg";
   } else if (inp.firstContact || theirGap === undefined) {
     delay = Math.min(skewed(rng, 25 * MIN, 0.9), 4 * HOUR);
     why = "neu";
@@ -83,7 +87,7 @@ export function planReply(inp: DelayInput, s: Settings, rng: Rng = Math.random):
     why = "gespiegelt";
   }
 
-  if (why !== "live" && rng() < s.lateChance) {
+  if (!why.startsWith("live") && rng() < s.lateChance) {
     delay += between(rng, 1, 4) * HOUR;
     why += "+später gesehen";
   }
@@ -92,4 +96,14 @@ export function planReply(inp: DelayInput, s: Settings, rng: Rng = Math.random):
   const dueAt = nextAvailable(raw, s, rng);
   if (dueAt.getTime() !== raw.getTime()) why += "+nicht verfügbar";
   return { dueAt, why };
+}
+
+/**
+ * Ab wann einmal nachgehakt wird: zufällig zwischen followUpMinH und followUpMaxH nach unserer letzten
+ * Nachricht – aber für denselben Stand immer gleich (Seed = Zeitpunkt), damit es nicht bei jedem Durchlauf neu gewürfelt wird.
+ */
+export function followUpDue(lastOutAt: Date, s: Settings): Date {
+  const seed = (Math.sin(lastOutAt.getTime() / 60_000) * 10_000) % 1;
+  const hours = s.followUpMinH + Math.abs(seed) * (s.followUpMaxH - s.followUpMinH);
+  return new Date(lastOutAt.getTime() + hours * HOUR);
 }

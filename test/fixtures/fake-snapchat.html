@@ -18,6 +18,12 @@ const chats = {
 };
 window.sent = [];
 window.closes = 0;
+// Test: Klicks ins Eingabefeld zählen; langsames Laden eines Chats simulieren
+window.inputClicks = 0;
+window.openDelay = 0;
+window.dropKeys = 0;
+// Test: Gegenüber schreibt, während der Bot nicht läuft (Liste zeigt dann „Empfangen“)
+window.receiveOffline = (name, text) => { chats[name].msgs.push([name, text]); chats[name].status = "Empfangen · jetzt"; chats[name].at = new Date().toISOString(); renderList(); };
 let current = null;
 function renderList() {
   list.innerHTML = "";
@@ -26,18 +32,23 @@ function renderList() {
     li.setAttribute("role", "listitem");
     // wie Snapchat Web: aria-labelledby="title-<Chat-ID>", offener Chat steht in der URL
     // schmales Fenster: Snapchat zeigt nur Avatare, Name/Status bleiben unsichtbar im DOM
-    li.innerHTML = `<div aria-labelledby="title-${name} comma1 status-${name}"><div class="txt" id="title-${name}">${c.name ?? name}</div><div class="txt" id="status-${name}">${c.status.split(" · ")[0]}<span> · ${c.status.split(" · ")[1] ?? ""}</span></div></div>`;
-    li.onclick = () => (c.snap ? openSnap(name) : openChat(name));
+    li.innerHTML = `<div aria-labelledby="title-${name} comma1 status-${name}"><div class="txt" id="title-${name}">${c.name ?? name}</div><div class="txt" id="status-${name}">${c.status.split(" · ")[0]}<span> · <time datetime="${c.at ?? ""}">${c.status.split(" · ")[1] ?? ""}</time></span></div></div>`;
+    // wie echt: Klick auf die Zeile öffnet immer den Chat, auch bei „Neuer Snap“
+    li.onclick = () => openChat(name);
     list.appendChild(li);
   }
 }
-function openSnap(name) {
+// wie echt: Snap-Betrachter über dem Chat, aria-label="Medieninhalt", blob-Bild; Escape → zurück in den Chat
+function openSnap(name, redraw) {
   const d = document.createElement("div");
-  d.setAttribute("role", "dialog"); d.textContent = "SNAP";
-  document.body.appendChild(d);
+  d.setAttribute("aria-label", "Medieninhalt");
+  // echtes blob:-Bild wie bei Snapchat
+  const cv = document.createElement("canvas"); cv.width = cv.height = 64;
+  cv.getContext("2d").fillRect(0, 0, 64, 64);
+  cv.toBlob((b) => { d.innerHTML = `<img src="${URL.createObjectURL(b)}">`; setTimeout(() => document.body.appendChild(d), window.openDelay); }, "image/png");
   chats[name].snap = false; chats[name].status = "Geöffnet · jetzt";
   addEventListener("keydown", function esc(e) {
-    if (e.key === "Escape") { d.remove(); removeEventListener("keydown", esc); renderList(); }
+    if (e.key === "Escape") { d.remove(); removeEventListener("keydown", esc); renderList(); redraw(); }
   });
 }
 function openChat(name) {
@@ -46,7 +57,20 @@ function openChat(name) {
   if (current === name) { current = null; location.hash = ""; main.innerHTML = ""; window.closes++; renderList(); return; }
   current = name; location.hash = name;
   c.status = "Empfangen · jetzt"; renderList();
-  main.innerHTML = `<ul role="log" id="log"></ul><div contenteditable="true" role="textbox" id="input"></div>`;
+  if (window.openDelay) setTimeout(() => current === name && renderChat(name), window.openDelay);
+  else renderChat(name);
+}
+function renderChat(name) {
+  const c = chats[name];
+  // wie echt: Verlauf ist ul#cv-<Chat-ID>, kein role="log"
+  main.innerHTML = `<div><div id="absent"></div><ul id="cv-${name}"></ul></div><div contenteditable="true" role="textbox" id="input"></div>`;
+  const log = document.getElementById(`cv-${name}`);
+  // wie echt: lange offen ohne Aktivität → Verlauf versteckt, Hinweis zum Anklicken; Eingabefeld bleibt
+  window.goAbsent = () => {
+    log.setAttribute("aria-hidden", "true"); log.style.visibility = "hidden";
+    absent.innerHTML = `<div tabindex="0"><h3>Du bist nicht mehr anwesend.</h3><p>Klicke, um diese Konversation zu öffnen!</p></div>`;
+    absent.onclick = () => { absent.innerHTML = ""; log.removeAttribute("aria-hidden"); log.style.visibility = ""; };
+  };
   const draw = () => {
     log.innerHTML = "";
     let last = null, group;
@@ -58,18 +82,33 @@ function openChat(name) {
         log.appendChild(outer); group = outer.querySelector("ul"); last = from;
       }
       const li = document.createElement("li");
-      const s = document.createElement("span"); s.dir = "auto"; s.textContent = text;
-      li.appendChild(s); group.appendChild(li);
+      // Sprachnachricht/Bild: kein Text, nur <audio>/<img> (wie echt)
+      if (text.startsWith("<")) li.innerHTML = `<div>${text}</div>`;
+      else { const s = document.createElement("span"); s.dir = "auto"; s.textContent = text; li.appendChild(s); }
+      group.appendChild(li);
+    }
+    if (c.snap) {
+      const tile = document.createElement("li");
+      tile.innerHTML = `<div><span>Neuer Snap</span><span id="tile">Klicke zum Ansehen</span></div>`;
+      tile.onclick = () => openSnap(name, draw);
+      log.appendChild(tile);
     }
   };
   draw();
   // Test: Gegenüber schreibt, während der Chat offen ist
   window.receive = (text) => { c.msgs.push([name, text]); draw(); };
+  input.addEventListener("mousedown", () => window.inputClicks++);
+  // Test: die ersten Tasten gehen verloren (wie echt, wenn der Fokus nach einem Snap noch nicht im Feld ist)
+  input.addEventListener("keydown", (e) => { if (window.dropKeys > 0 && e.key.length === 1) { e.preventDefault(); window.dropKeys--; } });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       const t = input.innerText.trim();
-      if (t) { c.msgs.push(["ME", t]); window.sent.push([name, t]); input.innerHTML = ""; draw(); }
+      if (t) {
+        c.msgs.push(["ME", t]); window.sent.push([name, t]); input.innerHTML = ""; draw();
+        // wie echt: erst im Verlauf, kurz danach „Nachricht konnte nicht gesendet werden“
+        if (window.failNext) { window.failNext = false; setTimeout(() => log.insertAdjacentHTML("beforeend", "<li><span>Nachricht konnte nicht gesendet werden</span></li>"), 400); }
+      }
     }
   });
 }

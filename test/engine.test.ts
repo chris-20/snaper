@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { readLessons } from "../src/memory/lessons.js";
 import { join } from "node:path";
 import { ConversationEngine } from "../src/conversation/engine.js";
 import { HookBus } from "../src/hooks/bus.js";
@@ -10,7 +11,7 @@ import { deps, tmp } from "./helpers.js";
 const lena = (text: string) => [{ from: "Lena", text }];
 
 test("Normale Antwort: senden, speichern, Notizen ergänzen", async () => {
-  const d = deps([{ messages: ["haha nice — und du?"], phase: 2, notesAdd: ["hat einen Hund namens Bruno"] }]);
+  const d = deps([{ messages: ["haha nice — und du?"], phase: 2, lage: "erzählt vom Hund, locker", notes: "### Person\n- hat einen Hund namens Bruno" }]);
   const sent: string[][] = [];
   const out = await new ConversationEngine(d).handle("Lena", lena("war mit bruno draußen"), async (m) => void sent.push(m));
   assert.equal(out.status, "sent");
@@ -106,4 +107,38 @@ test("Claude-Fehler: Verlauf bleibt unverändert, zweiter Versuch sieht die Nach
   assert.equal(out.status, "sent");
   assert.deepEqual(sent, [["hey :)"]]);
   assert.deepEqual(d.store.load("Lena").history.map((m) => m.text), ["hi", "hey :)"]);
+});
+
+test("Lehre landet einmal in lernen.md und im nächsten Systemprompt", async () => {
+  const d = deps([
+    { messages: ["haha"], lernen: "Ungewöhnliche Fragen zu Essen laufen gut" },
+    { messages: ["ok"], lernen: "ungewöhnliche fragen zu essen laufen gut" },
+  ]);
+  const e = new ConversationEngine(d);
+  await e.handle("Lena (2)", lena("pizza mit ananas ist top"), async () => {});
+  await e.handle("Lena (2)", lena("echt jetzt"), async () => {});
+  const text = readFileSync(d.lessonsFile, "utf8");
+  assert.equal(text.match(/essen laufen gut/gi)?.length, 1, "keine Doppelten");
+  assert.match(text, /^- \d{4}-\d{2}-\d{2} \(Lena\): Ungewöhnliche Fragen/m, "Name ohne (2)");
+  assert.match(readLessons(d.lessonsFile), /Essen laufen gut/);
+});
+
+test("Nachhaken: einmal, mit Hinweis an Claude; danach nicht nochmal", async () => {
+  const d = deps([{ messages: ["btw wie lief die prüfung?"] }]);
+  d.store.append("Lena", [{ from: "Lena", text: "morgen prüfung 😬" }, { from: "Ich", text: "viel glück!" }]);
+  const sent: string[][] = [];
+  const e = new ConversationEngine(d);
+  const out = await e.handle("Lena", [], async (m) => void sent.push(m), { followUpHours: 26 });
+  assert.equal(out.status, "sent");
+  assert.equal(d.responder.calls[0].followUpHours, 26);
+  assert.deepEqual(sent, [["btw wie lief die prüfung?"]]);
+  assert.ok(d.store.load("Lena").status.followedUp, "Nachhaken vermerkt");
+});
+
+test("Nachhaken entfällt, wenn die Person zuletzt geschrieben hat", async () => {
+  const d = deps([{ messages: ["x"] }]);
+  d.store.append("Lena", [{ from: "Ich", text: "und du?" }, { from: "Lena", text: "gut" }]);
+  const out = await new ConversationEngine(d).handle("Lena", [], async () => assert.fail(), { followUpHours: 30 });
+  assert.equal(out.status, "nothing-new");
+  assert.equal(d.responder.calls.length, 0);
 });

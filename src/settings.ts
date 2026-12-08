@@ -14,9 +14,9 @@ export const defaultSettings = {
 
   // ---- Phasen-Regeln (hart, gelten unabhängig von der KI) ----
   /** Erst andeuten (Phase 4), wenn so viele Nachrichten vom Gegenüber kamen … */
-  minInboundForHint: 20,
+  minInboundForHint: 50,
   /** … und an so vielen verschiedenen Tagen geschrieben wurde. */
-  minDaysForHint: 2,
+  minDaysForHint: 5,
   /** Nach einer Absage so viele Tage keine neue Treffen-Frage. */
   cooldownDaysAfterDecline: 10,
   /** Nach so vielen Absagen nie wieder von sich aus fragen. */
@@ -35,12 +35,19 @@ export const defaultSettings = {
   /** Live hin und her: so lange (Sekunden) nach dem Senden im Chat bleiben und auf Antwort warten, dann raus. */
   liveStayMinSec: 40,
   liveStayMaxSec: 150,
+  /** Auch mitten im Hin und Her ist man mal kurz weg (Antwort erst nach Minuten statt Sekunden). */
+  liveBreakChance: 0.25,
+  /** Nach jeder Live-Antwort: Wahrscheinlichkeit, den Chat zu verlassen statt weiter drin zu warten. */
+  liveLeaveChance: 0.3,
+  /** Einmal nachhaken, wenn so viele Stunden nach unserer letzten Nachricht nichts kam (zufällig dazwischen). */
+  followUpMinH: 20,
+  followUpMaxH: 44,
 
   /** Chats, die der Bot nie anfasst (keine echten Personen). Zum Testen z. B. „My AI“ rausnehmen. */
   ignoreChats: ["Team Snapchat", "My AI"] as string[],
 
   /** Wahrscheinlichkeit, mehrere Nachrichten zu einer zusammenzufassen (KI schreibt gern 2). */
-  mergeChance: 0.55,
+  mergeChance: 0, // Claude entscheidet selbst über 1 oder 2 Nachrichten
 
   // ---- Watch-Schleife ----
   /** Der Bot wacht bei Änderungen der Chatliste auf. Dies ist nur das Sicherheitsnetz, falls keine Änderung erkannt wird. */

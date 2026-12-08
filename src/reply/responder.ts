@@ -7,6 +7,8 @@ export interface ReplyContext {
   incoming: ChatMessage[]; // was gerade neu reingekommen ist
   maxPhase: number; // höchste erlaubte Phase (harte Regel)
   now: Date;
+  /** Gesetzt, wenn das Gegenüber so viele Stunden nicht geantwortet hat und einmal nachgehakt werden darf. */
+  followUpHours?: number;
   /** Hinweis, falls ein vorheriger Versuch gegen eine Regel verstoßen hat. */
   correction?: string;
 }
@@ -31,7 +33,6 @@ export class ManualResponder implements Responder {
       phase: chat.status.phase,
       proposedMeetup: false,
       meetupResponse: "none",
-      notesAdd: [],
     };
   }
 }

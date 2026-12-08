@@ -1,13 +1,15 @@
 import { appendFileSync } from "node:fs";
 import { ConversationEngine } from "./conversation/engine.js";
-import { planReply } from "./conversation/schedule.js";
+import { followUpDue, isAvailable, planReply } from "./conversation/schedule.js";
 import type { StateStore } from "./conversation/state.js";
 import type { HookBus } from "./hooks/bus.js";
 import { betweenBurstsDelay, between, readingDelay, sleep, thinkingDelay } from "./human/timing.js";
-import { newMessages, SNAP_MARKER, type ChatMessage, type ChatStore } from "./memory/chatStore.js";
+import { processMedia } from "./media/media.js";
+import { fmt, ME, newMessages, SNAP_MARKER, type ChatMessage, type ChatStore } from "./memory/chatStore.js";
 import { isIgnored, loadSettings, type Settings } from "./settings.js";
 import type { SnapchatClient } from "./snapchat/client.js";
 
+const FOLLOW_UP = "nachhaken";
 const t = (d: Date) => d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 /** Neben state.json des laufenden Bots (Tests schreiben so nicht ins echte Log). */
 let logFile: string | undefined;
@@ -23,6 +25,8 @@ const log = (...a: unknown[]) => {
  * beantwortet. So steht nicht sofort „Geöffnet“, wenn man gar nicht am Handy war.
  */
 export class SnapBot {
+  /** Chat → zuletzt geprüfter „Empfangen“-Zeitstempel, damit ein unlesbarer Inhalt nicht endlos neu geöffnet wird. */
+  private checkedReceived = new Map<string, string>();
   constructor(
     private sc: SnapchatClient,
     private store: ChatStore,
@@ -38,17 +42,49 @@ export class SnapBot {
   async scan(): Promise<void> {
     const now = new Date();
     for (const c of await this.sc.listChats()) {
-      if (!(c.hasNewSnap || c.hasNewChat) || isIgnored(this.settings, c.name)) continue;
-      const key = this.state.chatKey(c.id, c.name);
-      if (this.state.isQueued(key)) continue;
+      if (!(c.hasNewSnap || c.hasNewChat || c.received) || isIgnored(this.settings, c.name)) continue;
+      const isNew = c.hasNewSnap || c.hasNewChat;
+      // Bei „Empfangen“ nur Chats, mit denen wir schon geschrieben haben – keinen neuen Schlüssel vergeben.
+      const key = isNew ? this.state.chatKey(c.id, c.name) : this.state.knownKey(c.id);
+      if (!key || this.state.isQueued(key)) continue;
       const chat = this.store.load(key);
       if (chat.status.paused) continue;
+      // „Empfangen“ zählt nur, wenn bei uns zuletzt WIR geschrieben haben und die Liste etwas Neueres zeigt –
+      // dann fehlt uns eine Antwort (z. B. Bot wurde mitten im Chat beendet). Jeden Stand nur einmal prüfen.
+      if (!isNew) {
+        const last = chat.history.at(-1);
+        const seen = c.at?.toISOString() ?? "";
+        if (!c.at || last?.from !== ME || (last.at && c.at <= last.at) || this.checkedReceived.get(key) === seen) continue;
+        this.checkedReceived.set(key, seen);
+      }
       const plan = planReply(
         { now, noticedAt: now, lastOutAt: this.state.lastOut(key), firstContact: chat.history.length === 0 },
         this.settings,
       );
       this.state.enqueue(key, plan.dueAt, now, plan.why);
       log(`📥 ${key}: ${c.hasNewSnap ? "Snap" : "Chat"} → schau rein um ${t(plan.dueAt)} (${plan.why})`);
+    }
+    this.planFollowUps(now);
+  }
+
+  /**
+   * Funkstille: Wir haben zuletzt geschrieben, seit 20–44 Std. kam nichts → einmal nachhaken (Claude darf auch „wait“ sagen).
+   * Nur bei echten Gesprächen (mind. 3 Nachrichten vom Gegenüber) und nur einmal pro Funkstille.
+   */
+  private planFollowUps(now: Date): void {
+    if (!isAvailable(now, this.settings)) return;
+    for (const key of this.state.knownChats()) {
+      if (isIgnored(this.settings, key) || this.state.isQueued(key)) continue;
+      const chat = this.store.load(key);
+      const last = chat.history.at(-1);
+      if (chat.status.paused || last?.from !== ME || !last.at) continue;
+      const inbound = chat.history.filter((m) => m.from !== ME);
+      if (inbound.length < 3) continue;
+      const lastIn = inbound.at(-1)?.at;
+      if (chat.status.followedUp && (!lastIn || chat.status.followedUp >= fmt(lastIn))) continue;
+      if (now < followUpDue(last.at, this.settings)) continue;
+      this.state.enqueue(key, now, now, FOLLOW_UP);
+      log(`🔁 ${key}: seit ${Math.round((now.getTime() - last.at.getTime()) / 3_600_000)} Std. still → einmal nachhaken`);
     }
   }
 
@@ -82,22 +118,24 @@ export class SnapBot {
     const ref = entry?.id ?? name;
     const fresh: ChatMessage[] = [];
 
-    if (entry?.hasNewSnap) {
-      log(`📸 ${name}: Snap ansehen`);
-      await this.sc.viewSnap(ref);
-      await this.hooks.emit("snap:viewed", name);
-      fresh.push({ from: entry.name, text: SNAP_MARKER });
-      await sleep(between(Math.random, 800, 2500));
-    }
-
     await this.sc.openChat(ref);
     try {
+      // Snaps stehen im Chat als „Klicke zum Ansehen“ – nacheinander ansehen, wie am Handy.
+      for (let i = 0; i < 5; i++) {
+        const snap = await this.sc.viewSnap();
+        if (!snap) break;
+        log(`📸 ${name}: Snap angesehen${snap.blob ? "" : " (Inhalt nicht greifbar)"}`);
+        await this.hooks.emit("snap:viewed", name);
+        fresh.push({ from: entry?.name ?? name, text: SNAP_MARKER, media: snap.blob && { kind: snap.blob.kind, blob: snap.blob } });
+      }
       // Live = Gegenüber hat kurz nach unserer letzten Nachricht geantwortet (wie in planReply).
       const last = this.state.lastOut(name);
       const live = !!last && Date.now() - last.getTime() < this.settings.liveWindowMin * 60_000;
-      let sent = await this.answer(name, fresh);
-      // Beim schnellen Hin und Her bleibt man im Chat; kommt eine Weile nichts, geht man raus.
-      while (live && sent && (await this.waitInChat(name))) sent = await this.answer(name, []);
+      const followUp = this.state.queued().find((q) => q.chat === name)?.why === FOLLOW_UP;
+      const quietH = (Date.now() - (this.store.load(name).history.at(-1)?.at?.getTime() ?? Date.now())) / 3_600_000;
+      let sent = await this.answer(name, fresh, followUp ? quietH : undefined);
+      // Beim schnellen Hin und Her bleibt man im Chat – aber nicht ewig: nach jeder Antwort kann man auch rausgehen.
+      while (live && sent && Math.random() >= this.settings.liveLeaveChance && (await this.waitInChat(name))) sent = await this.answer(name, []);
     } finally {
       // Wie ein Mensch: nach dem Lesen/Schreiben raus aus dem Chat, statt stundenlang drin zu „sitzen“.
       await this.sc.closeChat(ref).catch((e) => log(`⚠️ Chat ${name} nicht geschlossen: ${(e as Error).message}`));
@@ -115,26 +153,47 @@ export class SnapBot {
     return false;
   }
 
+  /** Bilder ansehen, Videos als Standbilder, Sprache lokal transkribieren – damit Claude darauf eingehen kann. */
+  private async loadMedia(name: string, fresh: ChatMessage[]): Promise<void> {
+    for (const m of fresh) {
+      if (!m.media || m.from === ME) continue;
+      try {
+        m.media.blob ??= m.media.src ? await this.sc.fetchMedia(m.media.kind, m.media.src) : undefined;
+        if (!m.media.blob) continue;
+        m.media.result = await processMedia(m.media.blob);
+        const r = m.media.result;
+        log(`   ${m.media.kind === "audio" ? "🎧" : "🖼"} ${name}: ${m.text}${r.images.length ? ` – ${r.images.length} Bild(er)` : ""}${r.transcript ? ` – „${r.transcript}“` : ""}`);
+      } catch (e) {
+        log(`⚠️ ${name}: ${m.text} nicht lesbar: ${(e as Error).message}`);
+      }
+    }
+  }
+
   /** Liest den offenen Chat und antwortet auf Neues. true = es wurde gesendet. */
-  private async answer(name: string, fresh: ChatMessage[]): Promise<boolean> {
+  private async answer(name: string, fresh: ChatMessage[], followUpHours?: number): Promise<boolean> {
     const visible = await this.sc.readMessages();
     fresh.unshift(...newMessages(this.store.load(name).history, visible));
-    if (!fresh.length) return false;
+    if (!fresh.length && !followUpHours) return false;
+    // Hat die Person inzwischen doch geschrieben, ist es kein Nachhaken mehr, sondern eine normale Antwort.
+    if (fresh.length) followUpHours = undefined;
+    await this.loadMedia(name, fresh);
 
     await sleep(readingDelay(fresh.map((m) => m.text).join(" "), Math.random, this.sc.mood));
 
+    const asked = Date.now();
     const out = await this.engine.handle(
       name,
       fresh,
       async (messages) => {
-        await sleep(thinkingDelay(messages.join(" "), Math.random, this.sc.mood));
+        // Die Zeit, die Claude gebraucht hat, war schon „Überlegen“ – nur den Rest warten.
+        await sleep(Math.max(0, thinkingDelay(messages.join(" "), Math.random, this.sc.mood) - (Date.now() - asked)));
         for (let i = 0; i < messages.length; i++) {
           if (i > 0) await sleep(betweenBurstsDelay(Math.random, this.sc.longPauseChance, this.sc.mood));
           if (this.settings.dryRun) log(`   (dry-run) würde senden: ${messages[i]}`);
           else await this.sc.sendMessage(messages[i]);
         }
       },
-      { record: !this.settings.dryRun },
+      { record: !this.settings.dryRun, followUpHours },
     );
 
     if (out.status === "sent" && !this.settings.dryRun) this.state.markSent(name);

@@ -14,7 +14,9 @@ export async function typeLikeHuman(
   rng: Rng = Math.random,
   mood = 1,
 ): Promise<void> {
-  await humanClick(page, input, rng, mood);
+  // Cursor steht schon im Feld (z. B. zweite Nachricht hintereinander) → einfach weitertippen.
+  const focused = await input.evaluate((el) => el.contains(document.activeElement)).catch(() => false);
+  if (!focused) await humanClick(page, input, rng, mood);
   for (const { key, delay } of typingPlan(text, rng, mood)) {
     await sleep(delay);
     if (key === "\n") await page.keyboard.press("Shift+Enter");

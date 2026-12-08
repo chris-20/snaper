@@ -49,6 +49,10 @@ export function registerBuiltinHooks(bus: HookBus, logFile: string, opts: { merg
     notify(`Snaper: ${p.chat}`, `Bitte selbst übernehmen – ${p.reason}`);
   });
 
+  bus.on("decision", (p) => {
+    const d = p.decision as { action: string; lage?: string };
+    log(`${p.chat} ${d.action}${d.lage ? ` – ${d.lage}` : ""}`);
+  });
   bus.on("phase:changed", (p) => log(`${p.chat} Phase ${p.from} → ${p.to}`));
   bus.on("sent", (p) => log(`${p.chat} → ${(p.messages as string[]).join(" | ")}`));
   bus.on("handoff", (p) => log(`${p.chat} HANDOFF ${p.reason}`));

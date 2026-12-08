@@ -13,6 +13,8 @@ export const PHASES: Record<number, string> = {
 
 /** Was die KI zu einer Antwort zurückgibt (strukturiert). */
 export interface Decision {
+  /** Wie Claude die Situation liest – nur zum Nachvollziehen, wird nicht gesendet. */
+  lage?: string;
   action: "reply" | "wait" | "handoff";
   messages: string[];
   /** Phase, in der das Gespräch nach dieser Antwort steht. */
@@ -23,7 +25,10 @@ export interface Decision {
   meetupResponse: "none" | "yes" | "maybe" | "no";
   /** Konkret vereinbarter Termin/Ort, falls gerade festgemacht. */
   meetup?: string;
-  notesAdd: string[];
+  /** Komplett überarbeitete Notizen; undefined = unverändert. */
+  notes?: string;
+  /** Allgemeine Lehre für alle Chats (→ lernen.md). */
+  lernen?: string;
   handoffReason?: string;
 }
 

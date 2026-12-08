@@ -93,6 +93,17 @@ export class StateStore {
     return key;
   }
 
+  /** Alle Chats, mit denen wir schon zu tun hatten. */
+  knownChats(): string[] {
+    return Object.keys(this.data.ids ?? {});
+  }
+
+  /** Schlüssel eines schon bekannten Chats, ohne einen neuen zu vergeben. */
+  knownKey(id: string | undefined): string | undefined {
+    const ids = this.data.ids ?? {};
+    return id ? Object.keys(ids).find((k) => ids[k] === id) : undefined;
+  }
+
   chatId(key: string): string | undefined {
     return this.data.ids?.[key];
   }

@@ -10,11 +10,11 @@ import { find, selectors, type SelectorKey } from "./snapchat/selectors.js";
  *   screenshot.png, page.html, aria.yml (Rollen/Namen), report.txt
  * Tipp: vorher einen Chat öffnen, dann sieht man auch Eingabefeld + Nachrichten.
  */
-export async function inspect(page: Page): Promise<string> {
+export async function inspect(page: Page, opts: { screenshot?: boolean; quiet?: boolean } = {}): Promise<string> {
   const dir = join(config.debugDir, new Date().toISOString().replace(/[:.]/g, "-"));
   mkdirSync(dir, { recursive: true });
 
-  await page.screenshot({ path: join(dir, "screenshot.png") });
+  if (opts.screenshot ?? true) await page.screenshot({ path: join(dir, "screenshot.png") });
   writeFileSync(join(dir, "page.html"), await page.content());
   writeFileSync(join(dir, "aria.yml"), await page.locator("body").ariaSnapshot());
 
@@ -36,6 +36,6 @@ export async function inspect(page: Page): Promise<string> {
     lines.push(`   <${await el.evaluate((e) => e.tagName.toLowerCase())} ${attrs}>`);
   }
   writeFileSync(join(dir, "report.txt"), lines.join("\n") + "\n");
-  console.log(lines.join("\n"));
+  if (!opts.quiet) console.log(lines.join("\n"));
   return dir;
 }
