@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { betweenBurstsDelay, keystrokeDelays, readingDelay, sessionMood, splitIntoBursts, thinkingDelay } from "../src/human/timing.js";
+import { betweenBurstsDelay, keystrokeDelays, readingDelay, sessionMood, splitIntoBursts, thinkingDelay, typingPlan, type Keystroke } from "../src/human/timing.js";
 
 const seeded = (seed = 42) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
@@ -39,11 +39,35 @@ test("Mood skaliert alle Timings monoton", () => {
 test("sessionMood bleibt im Fenster", () => {
   for (let i = 0; i < 50; i++) {
     const m = sessionMood(seeded(i + 1));
-    assert.ok(m >= 0.6 && m <= 1.6, `mood=${m}`);
+    assert.ok(m >= 0.7 && m <= 1.3, `mood=${m}`);
   }
 });
 
 test("betweenBurstsDelay wird bei longPauseChance=1 zur langen Pause", () => {
   assert.ok(betweenBurstsDelay(seeded(), 1) >= 10_000);
   assert.ok(betweenBurstsDelay(seeded(), 0) < 10_000);
+});
+
+const replay = (plan: Keystroke[]) =>
+  plan.reduce((acc, k) => (k.key === "Backspace" ? acc.slice(0, -1) : [...acc, k.key]), [] as string[]).join("");
+
+test("Vertipper werden korrigiert – am Ende steht exakt der Text", () => {
+  const text = "Hey, hast du am Wochenende Zeit? 😄\nVielleicht Samstag";
+  let typos = 0;
+  for (let i = 1; i < 300; i++) {
+    const plan = typingPlan(text, seeded(i), 1);
+    assert.equal(replay(plan), text);
+    if (plan.some((k) => k.key === "Backspace")) typos++;
+  }
+  // ~3 % pro Buchstabe bei ~45 Buchstaben → in gut der Hälfte der Nachrichten ein Vertipper
+  assert.ok(typos > 100 && typos < 280, `Nachrichten mit Vertipper: ${typos}/300`);
+});
+
+test("Vertipper ist eine Nachbartaste und wird übers Wortende nicht hinausgeschleppt", () => {
+  const plan = typingPlan("ja", () => 0, 1, 1); // rng 0 → immer Vertipper, sofort bemerkt
+  assert.deepEqual(plan.map((k) => k.key), ["h", "Backspace", "j", "s", "Backspace", "a"]);
+});
+
+test("Ohne typoRate kein Backspace", () => {
+  assert.ok(!typingPlan("hallo wie gehts", seeded(), 1, 0).some((k) => k.key === "Backspace"));
 });

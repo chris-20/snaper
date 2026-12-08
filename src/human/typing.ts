@@ -1,9 +1,10 @@
 import type { Locator, Page } from "playwright-core";
 import { humanClick } from "./mouse.js";
-import { keystrokeDelays, sleep, type Rng } from "./timing.js";
+import { sleep, typingPlan, type Rng } from "./timing.js";
 
 /**
- * Tippt `text` Zeichen für Zeichen in das bereits fokussierte Feld.
+ * Tippt `text` Zeichen für Zeichen, mit wechselndem Tempo und gelegentlichen
+ * Vertippern, die gleich wieder gelöscht werden.
  * Zeilenumbrüche werden als Shift+Enter getippt (Enter würde senden).
  */
 export async function typeLikeHuman(
@@ -14,11 +15,10 @@ export async function typeLikeHuman(
   mood = 1,
 ): Promise<void> {
   await humanClick(page, input, rng, mood);
-  const delays = keystrokeDelays(text, rng, mood);
-  const chars = [...text];
-  for (let i = 0; i < chars.length; i++) {
-    await sleep(delays[i]);
-    if (chars[i] === "\n") await page.keyboard.press("Shift+Enter");
-    else await page.keyboard.type(chars[i]);
+  for (const { key, delay } of typingPlan(text, rng, mood)) {
+    await sleep(delay);
+    if (key === "\n") await page.keyboard.press("Shift+Enter");
+    else if (key === "Backspace") await page.keyboard.press("Backspace");
+    else await page.keyboard.type(key);
   }
 }

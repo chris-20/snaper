@@ -7,7 +7,7 @@ import { typeLikeHuman } from "../human/typing.js";
 import { find, findOrThrow, statusText } from "./selectors.js";
 
 export interface ClientOptions {
-  /** Grundtempo dieser Sitzung (0.7–1.4). Default: zufällig pro Instanz. */
+  /** Grundtempo dieser Sitzung (0.7–1.3). Default: zufällig pro Instanz. */
   mood?: number;
   /** Wahrscheinlichkeit pro Burst-Pause, dass daraus eine 10–60-s-Pause wird. */
   longPauseChance?: number;
