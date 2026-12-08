@@ -5,7 +5,7 @@ import { config } from "./config.js";
 import { maxAllowedPhase, PHASES } from "./conversation/phases.js";
 import { StateStore } from "./conversation/state.js";
 import { ChatStore, fmtDate, isMarker, ME, type ChatFile, type ChatStatus } from "./memory/chatStore.js";
-import { loadSettings } from "./settings.js";
+import { isIgnored, loadSettings } from "./settings.js";
 
 /** Dateien, die im Dashboard bearbeitet werden dürfen (sonst nichts). */
 const FILES = ["persona.md", "playbook/gespraech.md", "einstellungen.json", "hooks.json"];
@@ -64,7 +64,7 @@ export function createDashboard(opts: { chatsDir?: string; stateDir?: string; ro
           paused: c.status.paused,
           pauseReason: c.status.pauseReason,
           meetup: c.status.meetup,
-          turn: whoseTurn(c, !!queue[c.name]),
+          turn: isIgnored(settings, c.name) ? "ignoriert" : whoseTurn(c, !!queue[c.name]),
           queue: queue[c.name],
           last: last && { from: last.from, text: last.text, at: last.at },
           count: c.history.length,

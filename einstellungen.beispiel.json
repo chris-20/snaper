@@ -16,6 +16,7 @@
   "liveStayMinSec": 40,
   "liveStayMaxSec": 150,
   "mergeChance": 0.55,
+  "ignoreChats": ["Team Snapchat", "My AI"],
 
   "pollMinSec": 240,
   "pollMaxSec": 480

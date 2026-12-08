@@ -72,7 +72,9 @@
   .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .meter { height: 6px; background: #2a2f3b; border-radius: 3px; overflow: hidden; margin: 3px 0 8px; }
   .meter i { display: block; height: 100%; background: var(--green); }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 10px; }
+  .grid2 > * { min-width: 0; }
+  #side * { overflow-wrap: anywhere; }
   .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--text); font-size: 13px; }
   .check input { width: auto; }
   .alert { border-color: #5a2a2a; background: #221416; }
@@ -140,6 +142,7 @@ const TURN = {
   offen: ["Unbeantwortet", "💭"],
   sie: ["Wartet auf Antwort", "⏳"],
   leer: ["Noch nichts", "·"],
+  ignoriert: ["Ignoriert (einstellungen.json)", "🚫"],
 };
 
 let ov = null, sel = localStorage.sel || null, cur = null, dirty = false, skew = 0;
@@ -173,7 +176,7 @@ function renderList() {
   const by = {};
   for (const c of ov.chats) (by[c.turn] ||= []).push(c);
   by.bot?.sort((a, b) => a.queue.dueAt.localeCompare(b.queue.dueAt));
-  for (const k of ["du", "sie", "offen", "leer"]) by[k]?.sort((a, b) => String(b.last?.at).localeCompare(String(a.last?.at)));
+  for (const k of ["du", "sie", "offen", "leer", "ignoriert"]) by[k]?.sort((a, b) => String(b.last?.at).localeCompare(String(a.last?.at)));
   $("#list").innerHTML = Object.keys(TURN).filter((k) => by[k]).map((k) => `
     <div class="group"><h3><span>${TURN[k][1]} ${TURN[k][0]}</span><span>${by[k].length}</span></h3>
     ${by[k].map((c) => {
@@ -257,10 +260,10 @@ function renderSide() {
       ${st.lastDecline ? `<div class="hint">Letzte Absage: ${esc(st.lastDecline)}</div>` : ""}
     </div>
     <form class="card" id="form"><h4>Status &amp; Notizen</h4>
+      <label for="f-phase">Phase</label><select id="f-phase">${[1,2,3,4,5,6,7].map((p) => `<option value="${p}" ${p === st.phase ? "selected" : ""}>${p} ${esc(c.phases[p])}</option>`).join("")}</select>
+      <label for="f-first">Erster Kontakt</label><input id="f-first" value="${esc(st.firstContact)}" placeholder="JJJJ-MM-TT">
       <div class="grid2">
-        <div><label for="f-phase">Phase</label><select id="f-phase">${[1,2,3,4,5,6,7].map((p) => `<option value="${p}" ${p === st.phase ? "selected" : ""}>${p} ${esc(c.phases[p])}</option>`).join("")}</select></div>
-        <div><label for="f-first">Erster Kontakt</label><input id="f-first" value="${esc(st.firstContact)}" placeholder="JJJJ-MM-TT"></div>
-        <div><label for="f-asks">Treffen vorgeschlagen</label><input id="f-asks" type="number" min="0" value="${st.meetAsks}"></div>
+        <div><label for="f-asks">Treffen gefragt</label><input id="f-asks" type="number" min="0" value="${st.meetAsks}"></div>
         <div><label for="f-dec">Absagen</label><input id="f-dec" type="number" min="0" value="${st.declines}"></div>
       </div>
       <label for="f-meet">Vereinbartes Treffen</label><input id="f-meet" value="${esc(st.meetup)}" placeholder="leer = keins">

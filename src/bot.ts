@@ -5,7 +5,7 @@ import type { StateStore } from "./conversation/state.js";
 import type { HookBus } from "./hooks/bus.js";
 import { betweenBurstsDelay, between, readingDelay, sleep, thinkingDelay } from "./human/timing.js";
 import { newMessages, SNAP_MARKER, type ChatMessage, type ChatStore } from "./memory/chatStore.js";
-import { loadSettings, type Settings } from "./settings.js";
+import { isIgnored, loadSettings, type Settings } from "./settings.js";
 import type { SnapchatClient } from "./snapchat/client.js";
 
 const t = (d: Date) => d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
@@ -38,7 +38,7 @@ export class SnapBot {
   async scan(): Promise<void> {
     const now = new Date();
     for (const c of await this.sc.listChats()) {
-      if (!(c.hasNewSnap || c.hasNewChat)) continue;
+      if (!(c.hasNewSnap || c.hasNewChat) || isIgnored(this.settings, c.name)) continue;
       const key = this.state.chatKey(c.id, c.name);
       if (this.state.isQueued(key)) continue;
       const chat = this.store.load(key);
@@ -55,6 +55,12 @@ export class SnapBot {
   /** Fällige Chats öffnen, lesen, beantworten. */
   async processDue(): Promise<void> {
     for (const name of this.state.due()) {
+      // Erst nachträglich auf die Ignorierliste gesetzt: nur austragen, nicht öffnen.
+      if (isIgnored(this.settings, name)) {
+        this.state.dequeue(name);
+        log(`🚫 ${name}: ignoriert`);
+        continue;
+      }
       try {
         await this.handle(name);
         this.state.dequeue(name);

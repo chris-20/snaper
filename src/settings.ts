@@ -36,6 +36,9 @@ export const defaultSettings = {
   liveStayMinSec: 40,
   liveStayMaxSec: 150,
 
+  /** Chats, die der Bot nie anfasst (keine echten Personen). Zum Testen z. B. „My AI“ rausnehmen. */
+  ignoreChats: ["Team Snapchat", "My AI"] as string[],
+
   /** Wahrscheinlichkeit, mehrere Nachrichten zu einer zusammenzufassen (KI schreibt gern 2). */
   mergeChance: 0.55,
 
@@ -46,6 +49,9 @@ export const defaultSettings = {
 };
 
 export type Settings = typeof defaultSettings;
+
+/** `key` = Chat-Schlüssel, bei Doppelten „Name (2)“: zählt der Anzeigename. */
+export const isIgnored = (s: Settings, key: string) => s.ignoreChats.includes(key.replace(/ \(\d+\)$/, ""));
 
 export function loadSettings(file = resolve(process.env.SNAPER_SETTINGS ?? "einstellungen.json")): Settings {
   const s: Settings = { ...defaultSettings };

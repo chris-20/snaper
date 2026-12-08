@@ -46,6 +46,13 @@ test("Bot über CDP: planen, Snap ansehen, Chat beantworten", { skip: !chromePat
     const state = new StateStore(join(d.dir, "state.json"));
     const bot = new SnapBot(sc, d.store, state, engine, d.hooks, d.settings);
 
+    // 0) schmales Fenster: Liste zeigt nur Avatare, Name/Status trotzdem lesbar
+    await page.evaluate(() => document.body.classList.add("narrow"));
+    const narrow = await sc.listChats();
+    assert.deepEqual(narrow.filter((c) => c.hasNewChat || c.hasNewSnap).map((c) => c.name), ["Max", "Lisa"]);
+    assert.equal(narrow.length, 5, "alle Chats erkannt");
+    await page.evaluate(() => document.body.classList.remove("narrow"));
+
     // 1) scan plant nur – öffnet nichts
     await bot.scan();
     assert.deepEqual(state.queued().map((q) => q.chat).sort(), ["Lisa", "Max"]);

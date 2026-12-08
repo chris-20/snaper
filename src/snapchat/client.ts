@@ -47,11 +47,16 @@ export class SnapchatClient {
   /** Zeilen + Chat-ID je Listeneintrag, in Listenreihenfolge. */
   private async rows(): Promise<{ items: Locator; rows: { id?: string; lines: string[] }[] }> {
     const items = await findOrThrow(this.page, "chatListItem");
-    const texts = await items.allInnerTexts();
-    const ids = await items.evaluateAll((els) =>
-      els.map((el) => el.querySelector('[aria-labelledby^="title-"]')?.getAttribute("aria-labelledby")?.split(" ")[0].slice(6)),
+    const rows = await items.evaluateAll((els) =>
+      els.map((el) => {
+        const refs = el.querySelector('[aria-labelledby^="title-"]')?.getAttribute("aria-labelledby")?.split(" ") ?? [];
+        let lines = (el as HTMLElement).innerText.split("\n").map((l) => l.trim()).filter(Boolean);
+        // Schmales Fenster: Snapchat zeigt nur Avatare, innerText ist leer. Name/Status stehen weiter unsichtbar in title-/status-<ID>.
+        if (!lines.length) lines = refs.filter((r) => /^(title|status)-/.test(r)).map((r) => document.getElementById(r)?.textContent?.trim() ?? "").filter(Boolean);
+        return { id: refs[0]?.slice(6) || undefined, lines };
+      }),
     );
-    return { items, rows: texts.map((t, i) => ({ id: ids[i] ?? undefined, lines: t.split("\n").map((l) => l.trim()).filter(Boolean) })) };
+    return { items, rows };
   }
 
   async listChats(): Promise<ChatListEntry[]> {

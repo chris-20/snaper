@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><title>Fake Snapchat</title></head>
 <body>
+<style>body.narrow .txt { display: none; }</style>
+<span id="comma1" hidden>,</span>
 <!-- Nachbau der Struktur, gegen den die Standard-Selektoren laufen. Nur für Tests. -->
 <aside><ul role="list" id="list"></ul></aside>
 <main id="main"></main>
@@ -23,7 +25,8 @@ function renderList() {
     const li = document.createElement("li");
     li.setAttribute("role", "listitem");
     // wie Snapchat Web: aria-labelledby="title-<Chat-ID>", offener Chat steht in der URL
-    li.innerHTML = `<div aria-labelledby="title-${name} status-${name}"><div>${c.name ?? name}</div><div>${c.status}</div></div>`;
+    // schmales Fenster: Snapchat zeigt nur Avatare, Name/Status bleiben unsichtbar im DOM
+    li.innerHTML = `<div aria-labelledby="title-${name} comma1 status-${name}"><div class="txt" id="title-${name}">${c.name ?? name}</div><div class="txt" id="status-${name}">${c.status.split(" · ")[0]}<span> · ${c.status.split(" · ")[1] ?? ""}</span></div></div>`;
     li.onclick = () => (c.snap ? openSnap(name) : openChat(name));
     list.appendChild(li);
   }
