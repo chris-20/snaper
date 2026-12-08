@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright-core";
+import { humanClick } from "./mouse.js";
 import { keystrokeDelays, sleep, type Rng } from "./timing.js";
 
 /**
@@ -10,9 +11,10 @@ export async function typeLikeHuman(
   input: Locator,
   text: string,
   rng: Rng = Math.random,
+  mood = 1,
 ): Promise<void> {
-  await input.click();
-  const delays = keystrokeDelays(text, rng);
+  await humanClick(page, input, rng, mood);
+  const delays = keystrokeDelays(text, rng, mood);
   const chars = [...text];
   for (let i = 0; i < chars.length; i++) {
     await sleep(delays[i]);

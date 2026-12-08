@@ -1,9 +1,17 @@
 import type { Locator, Page } from "playwright-core";
 import { config } from "../config.js";
 import { ME, type ChatMessage } from "../memory/chatStore.js";
-import { betweenBurstsDelay, between, sleep, splitIntoBursts } from "../human/timing.js";
+import { humanClick } from "../human/mouse.js";
+import { betweenBurstsDelay, between, sessionMood, sleep, splitIntoBursts } from "../human/timing.js";
 import { typeLikeHuman } from "../human/typing.js";
 import { find, findOrThrow, statusText } from "./selectors.js";
+
+export interface ClientOptions {
+  /** Grundtempo dieser Sitzung (0.7–1.4). Default: zufällig pro Instanz. */
+  mood?: number;
+  /** Wahrscheinlichkeit pro Burst-Pause, dass daraus eine 10–60-s-Pause wird. */
+  longPauseChance?: number;
+}
 
 export interface ChatListEntry {
   name: string;
@@ -17,7 +25,12 @@ const matchesAny = (s: string, res: RegExp[]) => res.some((r) => r.test(s));
 
 /** Alles, was die Snapchat-Weboberfläche bedient. Keine Logik, nur Bedienung. */
 export class SnapchatClient {
-  constructor(readonly page: Page) {}
+  readonly mood: number;
+  readonly longPauseChance: number;
+  constructor(readonly page: Page, opts: ClientOptions = {}) {
+    this.mood = opts.mood ?? sessionMood();
+    this.longPauseChance = opts.longPauseChance ?? 0.06;
+  }
 
   /** Wartet, bis die Chatliste da ist (= eingeloggt und geladen). */
   async ready(timeoutMs = 30_000): Promise<void> {
@@ -56,11 +69,13 @@ export class SnapchatClient {
   /** Öffnet den Chat (Textansicht). */
   async openChat(name: string): Promise<void> {
     const item = await this.chatItem(name);
-    await item.hover();
-    await sleep(between(Math.random, 150, 500));
-    await item.click();
+    await humanClick(this.page, item, Math.random, this.mood);
     await findOrThrow(this.page, "messageInput").catch(async () => {
       await sleep(1500);
+      if (await find(this.page, "messageInput")) return;
+      // Klick auf den bereits offenen Chat schließt ihn in Snapchat Web → noch einmal öffnen.
+      await humanClick(this.page, item, Math.random, this.mood);
+      await sleep(1000);
       await findOrThrow(this.page, "messageInput");
     });
   }
@@ -71,7 +86,7 @@ export class SnapchatClient {
    */
   async viewSnap(name: string): Promise<void> {
     const item = await this.chatItem(name);
-    await item.click();
+    await humanClick(this.page, item, Math.random, this.mood);
     await sleep(1000);
     const viewer = await find(this.page, "snapViewer");
     if (!viewer) throw new Error(`Snap von „${name}“ hat sich nicht geöffnet.`);
@@ -102,8 +117,8 @@ export class SnapchatClient {
   /** Schickt eine einzelne Nachricht und prüft, dass sie wirklich raus ist. */
   async sendMessage(text: string): Promise<void> {
     const input = (await findOrThrow(this.page, "messageInput")).first();
-    await typeLikeHuman(this.page, input, text);
-    await sleep(between(Math.random, 200, 700));
+    await typeLikeHuman(this.page, input, text, Math.random, this.mood);
+    await sleep(between(Math.random, 200, 700) * this.mood);
     await this.page.keyboard.press("Enter");
 
     // Erfolgskontrolle: Feld wieder leer und Text taucht im Verlauf auf.
@@ -123,7 +138,7 @@ export class SnapchatClient {
   async sendReply(reply: string): Promise<void> {
     const bursts = splitIntoBursts(reply);
     for (let i = 0; i < bursts.length; i++) {
-      if (i > 0) await sleep(betweenBurstsDelay());
+      if (i > 0) await sleep(betweenBurstsDelay(Math.random, this.longPauseChance, this.mood));
       await this.sendMessage(bursts[i]);
     }
   }

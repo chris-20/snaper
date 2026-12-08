@@ -72,15 +72,15 @@ export class SnapBot {
     fresh.unshift(...newMessages(this.store.load(name).history, visible));
     if (!fresh.length) return;
 
-    await sleep(readingDelay(fresh.map((m) => m.text).join(" ")));
+    await sleep(readingDelay(fresh.map((m) => m.text).join(" "), Math.random, this.sc.mood));
 
     const out = await this.engine.handle(
       name,
       fresh,
       async (messages) => {
-        await sleep(thinkingDelay(messages.join(" ")));
+        await sleep(thinkingDelay(messages.join(" "), Math.random, this.sc.mood));
         for (let i = 0; i < messages.length; i++) {
-          if (i > 0) await sleep(betweenBurstsDelay());
+          if (i > 0) await sleep(betweenBurstsDelay(Math.random, this.sc.longPauseChance, this.sc.mood));
           if (this.settings.dryRun) log(`   (dry-run) würde senden: ${messages[i]}`);
           else await this.sc.sendMessage(messages[i]);
         }
