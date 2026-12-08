@@ -11,12 +11,15 @@ const chats = {
   Tom:  { status: "Empfangen · 3 Std.", msgs: [["Tom", "ok"]] },
 };
 window.sent = [];
+window.closes = 0;
+let current = null;
 function renderList() {
   list.innerHTML = "";
   for (const [name, c] of Object.entries(chats)) {
     const li = document.createElement("li");
     li.setAttribute("role", "listitem");
-    li.innerHTML = `<div>${name}</div><div>${c.status}</div>`;
+    // wie Snapchat Web: aria-labelledby="title-<Chat-ID>", offener Chat steht in der URL
+    li.innerHTML = `<div aria-labelledby="title-${name} status-${name}"><div>${name}</div><div>${c.status}</div></div>`;
     li.onclick = () => (c.snap ? openSnap(name) : openChat(name));
     list.appendChild(li);
   }
@@ -32,6 +35,9 @@ function openSnap(name) {
 }
 function openChat(name) {
   const c = chats[name];
+  // wie Snapchat Web: Klick auf den offenen Chat schließt ihn
+  if (current === name) { current = null; location.hash = ""; main.innerHTML = ""; window.closes++; renderList(); return; }
+  current = name; location.hash = name;
   c.status = "Empfangen · jetzt"; renderList();
   main.innerHTML = `<ul role="log" id="log"></ul><div contenteditable="true" role="textbox" id="input"></div>`;
   const draw = () => {

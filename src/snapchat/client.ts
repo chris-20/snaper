@@ -69,6 +69,9 @@ export class SnapchatClient {
   /** Öffnet den Chat (Textansicht). */
   async openChat(name: string): Promise<void> {
     const item = await this.chatItem(name);
+    // Schon offen (URL = /web/<Chat-ID>)? Ein Klick würde ihn schließen, die Kamera blitzt auf → nicht klicken.
+    const id = await item.evaluate((el) => el.querySelector('[aria-labelledby^="title-"]')?.getAttribute("aria-labelledby")?.split(" ")[0].slice(6));
+    if (id && this.page.url().includes(id) && (await find(this.page, "messageInput"))) return;
     await humanClick(this.page, item, Math.random, this.mood);
     await findOrThrow(this.page, "messageInput").catch(async () => {
       await sleep(1500);

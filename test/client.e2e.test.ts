@@ -64,6 +64,10 @@ test("Bot über CDP: planen, Snap ansehen, Chat beantworten", { skip: !chromePat
     // 4) Max nochmal: nichts Neues → keine weitere Antwort
     await bot.handle("Max");
     assert.equal(d.responder.calls.length, 2);
+
+    // 5) schon offener Chat wird nicht weggeklickt (sonst flackert Snapchat: zu → Kamera → auf)
+    await sc.openChat("Max");
+    assert.equal(await page.evaluate(() => (window as any).closes), 0);
     await browser.close();
   } finally {
     await server.close();
