@@ -41,7 +41,6 @@ export function createDashboard(opts: { chatsDir?: string; stateDir?: string; ro
   const stateDir = opts.stateDir ?? config.stateDir;
   const state = new StateStore(join(stateDir, "state.json"));
   const chatsDir = opts.chatsDir ?? config.chatsDir;
-  const html = readFileSync(new URL("./dashboard.html", import.meta.url), "utf8");
 
   const chats = () =>
     readdirSync(chatsDir)
@@ -97,7 +96,11 @@ export function createDashboard(opts: { chatsDir?: string; stateDir?: string; ro
 
     if (url.pathname === "/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      return res.end(html);
+      return res.end(readFileSync(new URL("./dashboard.html", import.meta.url), "utf8")); // pro Aufruf: Layout-Änderungen ohne Neustart
+    }
+    if (url.pathname === "/favicon.svg" || url.pathname === "/favicon.ico") {
+      res.writeHead(200, { "content-type": "image/svg+xml", "cache-control": "max-age=3600" });
+      return res.end(readFileSync(new URL("./icon.svg", import.meta.url)));
     }
     if (url.pathname === "/api/overview") return json(overview());
 
